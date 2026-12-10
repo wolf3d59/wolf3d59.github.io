@@ -1,0 +1,250 @@
+{
+ "build": "b61c0e50",
+ "ships": {
+  "SHIP00": {
+   "file": "rv/SHIP00.RV.gz",
+   "bytes": 3163522,
+   "sha1": "92c8ed9ea9addcac14fc6c1f5cd7fc4f63091aa8",
+   "name": "Schroedinger"
+  },
+  "SHIP01": {
+   "file": "rv/SHIP01.RV.gz",
+   "bytes": 3900751,
+   "sha1": "d8cd7e89d43aad0fefcb6dfde3fd719f6381861f",
+   "name": "Franklin"
+  },
+  "SHIP02": {
+   "file": "rv/SHIP02.RV.gz",
+   "bytes": 4416835,
+   "sha1": "3e1ba4e7bb7fb2aaa04fdf99ad74214874374463",
+   "name": "Gawain"
+  },
+  "SHIP03": {
+   "file": "rv/SHIP03.RV.gz",
+   "bytes": 3750487,
+   "sha1": "da18ddf710e7dd532f930263b4dbda299b6b5dc0",
+   "name": "Redeemer"
+  },
+  "SHIP04": {
+   "file": "rv/SHIP04.RV.gz",
+   "bytes": 8405149,
+   "sha1": "72c8b8013aa3b4b8fb95617a8d2e637d0b24fd8b",
+   "name": "Pacifier"
+  },
+  "SHIP05": {
+   "file": "rv/SHIP05.RV.gz",
+   "bytes": 6197009,
+   "sha1": "a5921ac53c1eca0037cabb203ec2cc10946c3b90",
+   "name": "Lancelot"
+  },
+  "SHIP06": {
+   "file": "rv/SHIP06.RV.gz",
+   "bytes": 6081558,
+   "sha1": "95e11c911068c4124c65f005f371b0bf405a6d40",
+   "name": "Progeny"
+  },
+  "SHIP08": {
+   "file": "rv/SHIP08.RV.gz",
+   "bytes": 3503222,
+   "sha1": "7141ab8056d3d7db350c2e021d8575d268d684d9",
+   "name": "Nicander"
+  },
+  "SHIP09": {
+   "file": "rv/SHIP09.RV.gz",
+   "bytes": 4201683,
+   "sha1": "77ab1bd13c250dcd6b0cf5ae05f320e5f1db2ca3",
+   "name": "Ariston"
+  },
+  "SHIP0A": {
+   "file": "rv/SHIP0A.RV.gz",
+   "bytes": 6511281,
+   "sha1": "46d2068fdc46c46572549afd39bf104e57c7fa20",
+   "name": "Areus"
+  },
+  "SHIP0B": {
+   "file": "rv/SHIP0B.RV.gz",
+   "bytes": 3840011,
+   "sha1": "1636a2a0d9db01a9d8144e35afc360e392a6abe5",
+   "name": "Agis"
+  },
+  "SHIP0C": {
+   "file": "rv/SHIP0C.RV.gz",
+   "bytes": 7852829,
+   "sha1": "7e0f74d4422944a07031d8ff172d74f3d4f1c8ce",
+   "name": "Cleomenes"
+  },
+  "SHIP0D": {
+   "file": "rv/SHIP0D.RV.gz",
+   "bytes": 1204582,
+   "sha1": "9bcb4f3ac0f5801569a924a7ab62159a32eae33e",
+   "name": "Convolution"
+  },
+  "SHIP10": {
+   "file": "rv/SHIP10.RV.gz",
+   "bytes": 2595330,
+   "sha1": "067ae2b4a8f2d45141cc09483533e377169a3cb0",
+   "name": "Shizu"
+  },
+  "SHIP11": {
+   "file": "rv/SHIP11.RV.gz",
+   "bytes": 4006675,
+   "sha1": "da25b5113cf74484fc3dcac3f5259de7200e96a1",
+   "name": "Zhuangzong"
+  },
+  "SHIP12": {
+   "file": "rv/SHIP12.RV.gz",
+   "bytes": 2551578,
+   "sha1": "620266ec00861ee6ffe64dcfb30f253a4020fe1c",
+   "name": "Taizong"
+  },
+  "SHIP13": {
+   "file": "rv/SHIP13.RV.gz",
+   "bytes": 2147389,
+   "sha1": "6975c700366e4c7d692c8c20a56267da28c2a267",
+   "name": "Shizong"
+  },
+  "SHIP14": {
+   "file": "rv/SHIP14.RV.gz",
+   "bytes": 5048814,
+   "sha1": "ac1b0dd27cf843c14bfecbfeacd971845da75cb8",
+   "name": "Xuanzong"
+  },
+  "SHIP15": {
+   "file": "rv/SHIP15.RV.gz",
+   "bytes": 1182037,
+   "sha1": "ffb4d278e83e524bd420b6f34066dcc2f2c274e2",
+   "name": "Gaozong"
+  },
+  "SHIP20": {
+   "file": "rv/SHIP20.RV.gz",
+   "bytes": 1582445,
+   "sha1": "ea0d864d0d0f3c6252a699bbc746d85d09d5e8ff",
+   "name": "Vigilance"
+  },
+  "SHIP21": {
+   "file": "rv/SHIP21.RV.gz",
+   "bytes": 895166,
+   "sha1": "1b999a4a1b111c05e7ff06656a59806f4b4adf37",
+   "name": "Kahan"
+  },
+  "SHIP24": {
+   "file": "rv/SHIP24.RV.gz",
+   "bytes": 809167,
+   "sha1": "76b1b38b0612b6696598a37b8f0d2fab64c3b872",
+   "name": "Ox"
+  },
+  "SHIP25": {
+   "file": "rv/SHIP25.RV.gz",
+   "bytes": 594365,
+   "sha1": "a74abd1cbe3e38a648f533f8c2185cbba13f03c4",
+   "name": "Goddard"
+  },
+  "SHIP28": {
+   "file": "rv/SHIP28.RV.gz",
+   "bytes": 720699,
+   "sha1": "302390477e1ddfaa1ac57e64b4f3b7436c6d9dd8",
+   "name": "Agasicles"
+  },
+  "SHIP29": {
+   "file": "rv/SHIP29.RV.gz",
+   "bytes": 1139507,
+   "sha1": "f69b432249eec21fdb0d5c6363eb4f81046d7cae",
+   "name": "Anaxidamus"
+  },
+  "SHIP2B": {
+   "file": "rv/SHIP2B.RV.gz",
+   "bytes": 848032,
+   "sha1": "28f4aa975419d921811766c2d09737ff785480ae",
+   "name": "Charillus"
+  },
+  "SHIP2C": {
+   "file": "rv/SHIP2C.RV.gz",
+   "bytes": 1175773,
+   "sha1": "259918ad22f6745823219a87f75fa705439b4566",
+   "name": "Leonidas"
+  },
+  "SHIP30": {
+   "file": "rv/SHIP30.RV.gz",
+   "bytes": 965423,
+   "sha1": "98e800fe803a7d8c1edc3ff6d25ae1cd5e39055b",
+   "name": "Ruizong"
+  }
+ },
+ "files": {
+  "ATARAXIP.PLN": {
+   "file": "rv/ATARAXIP.PLN.gz",
+   "bytes": 7909234,
+   "sha1": "bc1dd6752a2ae44d2986b7d782132401e90c7516"
+  },
+  "BARNARDP.PLN": {
+   "file": "rv/BARNARDP.PLN.gz",
+   "bytes": 6999090,
+   "sha1": "194cd47b7ddcdc0d2286ad2e4f33cd95d58eaf17"
+  },
+  "CEPHIDP.PLN": {
+   "file": "rv/CEPHIDP.PLN.gz",
+   "bytes": 8954064,
+   "sha1": "07cf2977f78708c61a92399d27ec9145a5ae8e69"
+  },
+  "CRUCIBLP.PLN": {
+   "file": "rv/CRUCIBLP.PLN.gz",
+   "bytes": 6313706,
+   "sha1": "9211e0c94012b4f16ce7c27830eaaceb81994e57"
+  },
+  "DEFIANCP.PLN": {
+   "file": "rv/DEFIANCP.PLN.gz",
+   "bytes": 6763830,
+   "sha1": "2539eec7a1ad1d32ea4902f02df160b0b3a523ae"
+  },
+  "ENIGMAP.PLN": {
+   "file": "rv/ENIGMAP.PLN.gz",
+   "bytes": 11682780,
+   "sha1": "0336604e9fec3291945844aa08a1a6c7d9498b8f"
+  },
+  "ENIGMAT.PLN": {
+   "file": "rv/ENIGMAT.PLN.gz",
+   "bytes": 20608984,
+   "sha1": "9c5e64c9e7def987407a460f9d346a35a3c8eba0"
+  },
+  "LIXISP.PLN": {
+   "file": "rv/LIXISP.PLN.gz",
+   "bytes": 6668162,
+   "sha1": "7ff9a8abd60ca38048fc8a164818db49b9e6fe1c"
+  },
+  "LUYTENP.PLN": {
+   "file": "rv/LUYTENP.PLN.gz",
+   "bytes": 6302598,
+   "sha1": "d5661ec152285d8b10fe09139513122445c995d7"
+  },
+  "OLDZIEYP.PLN": {
+   "file": "rv/OLDZIEYP.PLN.gz",
+   "bytes": 6565908,
+   "sha1": "27a80ec6f97fee14d576eb402e111d239edfc24d"
+  },
+  "RIGELP.PLN": {
+   "file": "rv/RIGELP.PLN.gz",
+   "bytes": 7265160,
+   "sha1": "4e26b20d687e84c5824b5ed3cf3a3a45432e8ecc"
+  },
+  "SHELTONP.PLN": {
+   "file": "rv/SHELTONP.PLN.gz",
+   "bytes": 6580334,
+   "sha1": "3fe186b6b7ccef10790a07bf60e724f8a0275bc8"
+  },
+  "SHMRNC.PLN": {
+   "file": "rv/SHMRNC.PLN.gz",
+   "bytes": 18611362,
+   "sha1": "e78ba54ce355ba1e0fa4809da3f9716a9fda08ca"
+  },
+  "SHMRNP.PLN": {
+   "file": "rv/SHMRNP.PLN.gz",
+   "bytes": 6508300,
+   "sha1": "5c4406e93acb3716c08fa0355b13731e45e331e8"
+  },
+  "WOLF359P.PLN": {
+   "file": "rv/WOLF359P.PLN.gz",
+   "bytes": 8410472,
+   "sha1": "6cca287c23f3100bf509b695ed224ec1cf26c604"
+  }
+ }
+}
