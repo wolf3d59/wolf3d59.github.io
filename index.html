@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wolf3d59</title>
+<meta name="description" content="Old games made new, playable in your browser.">
+<style>
+:root {
+  --bg: #0b0c14; --fg: #e4e6f2; --muted: #8e92ad; --card: #12142a; --line: #2a2c44;
+  --star: rgba(255, 255, 255, .5);
+  --display: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  --body: system-ui, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, Consolas, "Liberation Mono", monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; color: var(--fg); font: 16px/1.55 var(--body); background-color: var(--bg);
+  /* a still night sky: tiled dots, no animation */
+  background-image:
+    radial-gradient(1px 1px at 20px 30px, var(--star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 140px 90px, var(--star) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 80px 160px, var(--star) 50%, transparent 51%);
+  background-size: 230px 240px, 310px 270px, 270px 330px;
+}
+.wrap { max-width: 900px; margin: 0 auto; padding: 56px 20px 72px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
+h1 { font: 700 clamp(38px, 7vw, 60px)/1 var(--display); margin: 0 0 14px; }
+.lede { font-size: 18px; color: var(--muted); margin: 0 0 44px; max-width: 46ch; }
+h2 { font: 600 13px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+     margin: 0 0 14px; display: flex; align-items: center; gap: 12px; }
+h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.card {
+  position: relative; display: flex; flex-direction: column; gap: 8px;
+  background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--hue); border-radius: 14px;
+  padding: 20px 20px 18px; transition: transform .15s ease, border-color .15s ease;
+}
+a.cover { position: absolute; inset: 0; border-radius: 14px; }           /* the whole card is the link */
+.card.live:hover, .card.live:focus-within { transform: translateY(-2px); border-color: var(--hue); }
+a.cover:focus-visible { outline: 2px solid var(--hue); outline-offset: 3px; }
+.card.soon { opacity: .6; }
+.tag { font: 500 11.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--hue); margin: 0; }
+.card h3 { font: 600 24px/1.15 var(--display); margin: 2px 0 0; }
+.card p.desc { margin: 0; }
+.go { margin: auto 0 0; padding-top: 6px; font: 600 16px/1.2 var(--display); color: var(--hue); }
+@media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">wolf3d59.github.io</p>
+    <h1>wolf3d59</h1>
+    <p class="lede">Old games made new, playable in your browser.</p>
+  </header>
+  <main>
+    <h2>Play</h2>
+    <div class="grid">
+      <article class="card live" style="--hue: #9fa6ff">
+        <p class="tag">Noir platformer · level editor</p>
+        <h3>PlatformerEditor</h3>
+        <p class="desc">A platformer and its level editor, redrawn in black and white with a ghost for a hero. One or two players, keyboard or gamepads. It is a Windows game running in an emulator in the page, so give it a minute to start.</p>
+        <p class="go">Play</p>
+        <a class="cover" href="platformer/" aria-label="Play PlatformerEditor"></a>
+      </article>
+      <article class="card soon" style="--hue: #b0444f">
+        <p class="tag">Co-op shooter</p>
+        <h3>WolfensteinCoop</h3>
+        <p class="desc">Not ready yet.</p>
+        <p class="go">Coming later</p>
+      </article>
+    </div>
+  </main>
+</div>
+</body>
+</html>
