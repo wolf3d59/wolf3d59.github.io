@@ -165,7 +165,7 @@ void main(){
 
 interface Target { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number }
 
-export interface Camera { eye: Vec3; target: Vec3; up: Vec3; fov: number; fogScale: number }
+export interface Camera { eye: Vec3; target: Vec3; up: Vec3; fov: number; fogScale: number; near?: number }
 
 const EAST: Vec3 = [1, 0, 0], NORTH: Vec3 = [0, 0, 1];
 
@@ -467,7 +467,7 @@ export class Renderer {
     const right = norm(cross(fwd, cam.up));
     this.camFwd = fwd; this.camRight = right; this.camUp = cross(right, fwd);
     this.fov = cam.fov; this.fogScale = cam.fogScale;
-    mul(perspective(cam.fov, aspect, 0.4, 2400), lookAt(cam.eye, cam.target, cam.up), this.vp);
+    mul(perspective(cam.fov, aspect, cam.near ?? 0.4, 2400), lookAt(cam.eye, cam.target, cam.up), this.vp);
   }
   private fov = 1; private fogScale = 1;
 

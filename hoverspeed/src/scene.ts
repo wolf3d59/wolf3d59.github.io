@@ -143,11 +143,21 @@ function classicGround(m: Mesh, n: number, H: number) {
 /** Light a classic shape throws off in the solid view: spill on the floor, a breathing crown, runners. */
 function showLights(r: Renderer, o: { k: string; x: number; z: number; r: number }, s: { a: Vec3; b: Vec3; crown: number }, radius: number, t: number) {
   const beat = 0.5 + 0.5 * Math.sin(t * 1.7 + o.x * 0.05 + o.z * 0.07); // rolls across the arena
-  if (o.k === "cwall" || o.k === "crail") {
-    const fx = Math.sin(o.r), fz = Math.cos(o.r), half = o.k === "cwall" ? 4.3 : 8.4, y = o.k === "cwall" ? 3.75 : 0.8;
+  const fx = Math.sin(o.r), fz = Math.cos(o.r);
+  if (o.k === "crail") {
+    // a faint film between the beams, a flicker, and a pulse running down the line
+    const L = 8.3, a = 0.1 + 0.05 * beat + 0.03 * Math.sin(t * 23 + o.x);
+    r.addQuad([o.x - fx * L, 0.16, o.z - fz * L], [o.x + fx * L, 0.16, o.z + fz * L], [o.x + fx * L, 0.75, o.z + fz * L], [o.x - fx * L, 0.75, o.z - fz * L], s.a, a);
+    for (const u of [-5.5, 0, 5.5]) r.pool(o.x + fx * u, o.z + fz * u, 3.6, s.a, 0.2 + 0.06 * beat);
+    const u = (((t * 0.7) % 1) * 2 - 1) * L;
+    r.glow(o.x + fx * u, 0.56, o.z + fz * u, 0.7, s.a, 0.9);
+    return;
+  }
+  if (o.k === "cwall") {
+    const half = 4.3;
     for (const u of [-0.66, 0, 0.66]) r.pool(o.x + fx * half * u, o.z + fz * half * u, 4.2, u < 0 ? s.b : s.a, 0.2 + 0.08 * beat);
     const u = (((t * 0.5 + o.x * 0.03) % 1) * 2 - 1) * half;
-    r.glow(o.x + fx * u, y, o.z + fz * u, 1.3, s.a, 0.8);
+    r.glow(o.x + fx * u, 3.75, o.z + fz * u, 1.3, s.a, 0.8);
     return;
   }
   r.pool(o.x, o.z, radius * 2.3 + 2, s.b, 0.3 + 0.16 * beat);

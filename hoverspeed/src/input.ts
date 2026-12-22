@@ -10,7 +10,7 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
   window.addEventListener("keydown", (e) => {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) e.preventDefault();
+    if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code) || (e.code === "Tab" && document.getElementById("hud")?.classList.contains("show"))) e.preventDefault();
     if (!e.repeat) onKey(e.code);
     if (!e.repeat) for (const w of ["jump", "hyper"] as const) if (KEYS[w].includes(e.code)) tapped[w] = true;
     keys.add(e.code);

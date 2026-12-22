@@ -39,6 +39,7 @@ TypeScript sources are served next to it: the source map points at
 | Strafe | Q / E | arrow rocker above FIRE |
 | Fire | Space | FIRE button |
 | Jump, hyperspace (classic) | J or Shift, H | JUMP, HYPER |
+| Top-down / chase view | Tab | TOP button |
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
@@ -145,6 +146,7 @@ Same trust-based recipe as the lobbylink example games:
 | `src/mesh.ts` | the hovercraft and every building shape |
 | `src/level.ts` | level format, seeded generator, collisions |
 | `src/classic.ts`, `src/arenas.ts` | classic mode: rules, colours, arena layouts |
+| `src/music.ts`, `src/audio.ts` | the self-playing techno soundtrack, and sound effects (no audio files) |
 | `src/fx.ts` | derez shards, sparks, shock rings |
 | `src/editor.ts` | level editor |
 | `src/net.ts`, `src/lobbylink.ts` | lobby wrapper and the vendored lobbylink client (BSD, see `LICENSE.lobbylink`) |

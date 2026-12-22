@@ -746,7 +746,17 @@ export class Game {
   // draw
   // -------------------------------------------------------------------------
 
+  /** Looking straight down, the way ahead always up the screen. */
+  topDown = false;
+  private cameraAbove(aspect: number): Camera {
+    // from very high with a long lens, so that towers hide as little street as possible
+    const H = 320, span = aspect < 1 ? 160 : 118, fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+    const sh = (this.shake + this.hitPulse * 0.5) * 1.5, x = this.camX + fx * span * 0.14 + (Math.random() - 0.5) * sh, z = this.camZ + fz * span * 0.14 + (Math.random() - 0.5) * sh;
+    return { eye: [x, H, z], target: [x, 0, z], up: [fx, 0, fz], fov: 2 * Math.atan(span / 2 / H), fogScale: 0.12, near: 120 };
+  }
+
   camera(aspect: number): Camera {
+    if (this.topDown) return this.cameraAbove(aspect);
     const m = this.me;
     const speed = m.alive ? Math.hypot(m.vx, m.vz) : 0;
     let fov = 1.12 + clamp(speed / 55, 0, 1) * 0.22;
@@ -819,7 +829,7 @@ export class Game {
     for (const p of this.remotes.values()) {
       if (!p.alive) continue;
       const s = project(r.vp, p.x, 3.4 + (p.y ?? 0), p.z);
-      if (s && s[2] < 260 && Math.abs(s[0]) < 1.1 && Math.abs(s[1]) < 1.1) out.push({ name: p.name || `P${p.id + 1}`, x: (s[0] * 0.5 + 0.5) * 100, y: (1 - (s[1] * 0.5 + 0.5)) * 100 });
+      if (s && (this.topDown || s[2] < 260) && Math.abs(s[0]) < 1.1 && Math.abs(s[1]) < 1.1) out.push({ name: p.name || `P${p.id + 1}`, x: (s[0] * 0.5 + 0.5) * 100, y: (1 - (s[1] * 0.5 + 0.5)) * 100 });
     }
     return out;
   }

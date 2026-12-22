@@ -361,7 +361,7 @@ function buildClassic(kind: ClassicKind, group: number): BuiltObstacle {
 
 /** Second colour for each group of levels, chosen to clash nicely with the first and the horizon. */
 const ACCENTS: Vec3[] = [
-  [1, 0.12, 0.7], [1, 0.3, 0.08], [0.1, 0.9, 1], [0.5, 1, 0.12], [0.2, 1, 0.65],
+  [1, 0.12, 0.7], [1, 0.3, 0.08], [0.1, 0.9, 1], [0.05, 0.9, 1], [0.2, 1, 0.65],
   [0.75, 0.2, 1], [0.15, 1, 0.45], [0.2, 0.5, 1], [0, 0.95, 1], [1, 0.65, 0.1],
 ];
 
@@ -421,23 +421,41 @@ function buildShow(kind: ClassicKind, group: number): NonNullable<BuiltObstacle[
       floater = { mesh: g, y: 5.4, spin: 0.9 }; crown = 5.1; break;
     }
     case "cbunker": {
-      wash(4, 3.25 * R2, 3.25 * R2, 0, 2.6, Q);
-      m.center = [0, 2.4, 0];
-      const a: Vec3 = [0, 3.9, -3.25], b: Vec3 = [0, 3.9, 3.25], q = (x: number, z: number): Vec3 => [x * 3.25, 2.6, z * 3.25];
-      // roof: panels fanning from a blazing ridge
-      for (const s of [-1, 1]) {
-        for (let i = 0; i < 6; i++) {
-          const z0 = -3.25 + (i * 6.5) / 6, z1 = z0 + 6.5 / 6, on = i % 2 === 0, e0: Vec3 = [s * 3.25, 2.6, z0], e1: Vec3 = [s * 3.25, 2.6, z1];
-          m.grad([e0, e1, [0, 3.9, z1], [0, 3.9, z0]], [on ? k(B, 0.7) : night, on ? k(B, 0.7) : night, A, A], [on ? 0.4 : 0, on ? 0.4 : 0, 0.8, 0.8]);
+      // armoured blockhouse: sloped dark plating, a visor slit, circuit traces, a hologram turning over the deck
+      const H = 2.3, slope = 0.6, half = (y: number) => 3.25 - (slope * y) / H, seam = k(A, 0.5);
+      const plate = (r0: number, r1: number, y0: number, y1: number) => m.prism(4, 0, 0, r0 * R2, r1 * R2, y0, y1, night, 0, Q, seam);
+      plate(3.25, 3.25 - slope, 0, H); plate(1.9, 1.5, H, 2.95);
+      for (let f = 0; f < 4; f++) {
+        const s = Math.sin((f * TAU) / 4), c = Math.cos((f * TAU) / 4);
+        const P = (x: number, y: number, o = 0.03): Vec3 => { const d = half(y) + o; return [x * c + d * s, y, -x * s + d * c]; };
+        const strip = (x0: number, x1: number, y0: number, y1: number, col: Vec3, e = 1) => m.poly([P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)], col, e, false);
+        m.center = [0, 1, 0];
+        strip(-half(1.5), half(1.5), 1.5, 1.78, A); // the visor runs right round
+        strip(-half(0.05), half(0.05), 0.05, 0.13, B, 0.9);
+        if (f % 2 === 0) {
+          // blast door: a dark hexagon in a lit frame, one bright seam
+          const d: [number, number][] = [[-0.75, 0.15], [-1.05, 0.65], [-0.75, 1.2], [0.75, 1.2], [1.05, 0.65], [0.75, 0.15]];
+          for (let n = 0; n < 6; n++) m.line(P(...d[n], 0.05), P(...d[(n + 1) % 6], 0.05), B, 1);
+          strip(-0.04, 0.04, 0.15, 1.2, B);
         }
-        const z = s * 3.3;
-        m.grad([q(-1, s), q(1, s), s < 0 ? a : b], [night, night, A], [0, 0, 0.9]);
-        m.grad([[-1, 0.05, z], [1, 0.05, z], [1, 1.9, z], [-1, 1.9, z]], [W, W, A, A], [1, 1, 0.5, 0.5]); // doorway full of light
-        for (const zz of [-2, 0, 2]) m.grad([[s * 3.3, 0.9, zz - 0.7], [s * 3.3, 0.9, zz + 0.7], [s * 3.3, 2, zz + 0.7], [s * 3.3, 2, zz - 0.7]], [A, A, W, W], [0.6, 0.6, 1, 1]);
+        for (const side of [-1, 1]) for (const [x, drop, jog] of f % 2 === 0 ? [[1.7, 0.55, 0.3], [2.3, 0.8, -0.25]] : [[0.5, 0.8, 0.35], [1.2, 0.5, 0.35], [2.1, 0.75, -0.3]]) {
+          // traces leave the visor, jog and end in a pad
+          const a = P(side * x, 1.5), b = P(side * x, 1.5 - drop * 0.45), e = P(side * (x + jog), 1.5 - drop * 0.45 - Math.abs(jog)), y = 1.5 - drop * 0.45 - Math.abs(jog);
+          m.line(a, b, seam, 1); m.line(b, e, seam, 1);
+          strip(side * (x + jog) - 0.08, side * (x + jog) + 0.08, y - 0.16, y, B);
+        }
       }
-      bar(0, 3.82, 0, 0.3, 0.2, 6.6, W);
-      m.line(q(-1, -1), q(-1, 1), A, 1); m.line(q(1, -1), q(1, 1), A, 1);
-      crown = 4; break;
+      for (const [x, z, h] of [[-2, -2, 1.5], [-1.7, -2.2, 0.9]]) { m.line([x, H, z], [x, H + h, z], seam, 1); m.octa(x, H + h, z, 0.07, 0.12, 0.07, [1, 0.15, 0.2], 1); }
+      // the sign: three invented glyphs
+      const g = new Mesh(), px = 0.17; g.center = [0, 0, -1];
+      const glyphs = ["11111 00100 11111 10101 10111", "10101 11111 00100 01110 10001", "11110 00010 11111 10010 10011"];
+      glyphs.forEach((gl, n) => gl.split(" ").forEach((row, r) => [...row].forEach((bit, c) => {
+        if (bit === "0") return;
+        const x = (n - 1) * px * 6.2 + (c - 2.5) * px, y = (2.5 - r) * px, q = px * 0.86;
+        g.poly([[x, y, 0], [x + q, y, 0], [x + q, y - q, 0], [x, y - q, 0]], n === 1 ? A : B, 1, false);
+      })));
+      for (const y of [0.62, -0.62]) g.line([-1.75, y, 0], [1.75, y, 0], A, 1);
+      floater = { mesh: g, y: 3.95, spin: 0.55 }; crown = 3.9; break;
     }
     case "cwall": {
       // a screen of slanting light between two pylons
@@ -472,12 +490,17 @@ function buildShow(kind: ClassicKind, group: number): NonNullable<BuiltObstacle[
       floater = { mesh: h, y: 5.7, spin: 1.1 }; crown = 5.7; break;
     }
     case "crail": {
-      m.center = [0, 0, 0];
-      for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
-        const z = -8.5 + i * 2.125, c0 = i % 2 ? A : B, c1 = i % 2 ? B : A;
-        m.grad([[s * 0.4, 0, z], [s * 0.4, 0, z + 2.125], [s * 0.4, 0.6, z + 2.125], [s * 0.4, 0.6, z]], [k(c0, 0.5), k(c1, 0.5), c1, c0], [0.4, 0.4, 0.8, 0.8]);
+      // laser fence: low dark emitters joined by two thin beams of a single colour
+      const n = m.lin.length;
+      m.box(0, 0, 0, 0.7, 0.16, 17, night, 0);
+      m.lin.length = n;
+      for (const s of [-1, 1]) m.line([s * 0.36, 0.05, -8.5], [s * 0.36, 0.05, 8.5], k(A, 0.35), 1);
+      for (const z of [-8.3, -2.77, 2.77, 8.3]) {
+        m.prism(4, 0, z, 0.5, 0.32, 0, 0.95, night, 0, Q, k(A, 0.6));
+        bar(0, 0.95, z, 0.3, 0.07, 0.3, W);
       }
-      bar(0, 0, 0, 0.78, 0.6, 17, night, 0); bar(0, 0.6, 0, 0.32, 0.15, 17, W); break;
+      for (const y of [0.4, 0.72]) bar(0, y, 0, 0.07, 0.07, 16.6, A);
+      break;
     }
     case "cmill": {
       wash(4, 1.1, 0.55, 0, 5.2, Q);

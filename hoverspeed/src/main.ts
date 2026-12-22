@@ -11,7 +11,7 @@ import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
 import { holdButton, initInput, readControls, releaseInput } from "./input.js";
-import { muted, setMuted, sfx, unlockAudio } from "./audio.js";
+import { hushAudio, music, muted, setMusicVolume, setMuted, sfx, unlockAudio } from "./audio.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const store = {
@@ -422,6 +422,34 @@ function setWire(w: boolean) {
   $("b-view").textContent = w ? "SOLID" : "WIRE";
 }
 setWire(wire);
+let topDown = store.get("hoverspeed.top") === "1";
+function setTop(on: boolean) {
+  topDown = on;
+  store.set("hoverspeed.top", on ? "1" : "0");
+  $("b-top").textContent = on ? "CHASE" : "TOP";
+}
+setTop(topDown);
+
+// ---- music volume: the same slider in the menu and the pause screen
+const sliders = [...document.querySelectorAll<HTMLInputElement>("input.vol")];
+function setVolume(v: number) {
+  setMusicVolume(v / 100);
+  store.set("hoverspeed.music", String(v));
+  for (const s of sliders) { s.value = String(v); s.setAttribute("aria-valuetext", v ? `${v}%` : "off"); }
+}
+for (const s of sliders) s.oninput = () => { unlockAudio(); setVolume(Number(s.value)); };
+setVolume(Math.max(0, Math.min(100, parseInt(store.get("hoverspeed.music") ?? "35", 10) || 0)));
+function updateMusic(g: Game | null) {
+  if (!music) return;
+  const m = music.mood;
+  m.scene = !g ? "menu" : g.level.classic ? "classic" : "city";
+  m.won = !!g?.won; m.muffled = !!g && !g.won && (paused || !g.me.alive);
+  if (!g) { m.heat = 0; return; }
+  const found = g.collected.filter(Boolean).length / g.collected.length;
+  let near = 0;
+  for (const e of g.enemies) if (e.alive) near = Math.max(near, 1 - Math.hypot(e.x - g.me.x, e.z - g.me.z) / 80);
+  m.heat = Math.min(1, 0.1 + found * 0.45 + Math.max(0, near) * 0.6);
+}
 function setPause(p: boolean) {
   if (mode !== "game" || winShown) return;
   paused = p;
@@ -439,6 +467,7 @@ $("coop").onclick = () => { unlockAudio(); saveSeed(); void joinRoom(); };
 $("edit").onclick = () => { unlockAudio(); openEditor(); };
 codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
 $("b-view").onclick = () => setWire(!wire);
+$("b-top").onclick = () => setTop(!topDown);
 $("b-mute").onclick = () => { setMuted(!muted); $("b-mute").style.opacity = muted ? "0.4" : "1"; };
 $("b-menu").onclick = () => setPause(!paused);
 $("p-resume").onclick = () => setPause(false);
@@ -457,7 +486,8 @@ $("w-city").onclick = $("p-city").onclick = returnToCity;
 holdButton($("jump"), "jump"); holdButton($("hyper"), "hyper");
 initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {
   unlockAudio();
-  if (code === "KeyV" || code === "Tab") setWire(!wire);
+  if (code === "KeyV") setWire(!wire);
+  else if (code === "Tab" && mode === "game") setTop(!topDown);
   else if (code === "KeyM") $("b-mute").click();
   else if (code === "Escape" || code === "KeyP") setPause(!paused);
 });
@@ -467,6 +497,7 @@ for (const t of ["pointerdown", "pointerup", "click"]) window.addEventListener(t
 window.addEventListener("pagehide", () => net?.close());
 window.addEventListener("pageshow", (e) => { if (e.persisted && net) { leave(); status("Left the room while the page was closed."); } });
 document.addEventListener("visibilitychange", () => {
+  hushAudio(document.hidden);
   if (!document.hidden) return;
   releaseInput();
   if (mode === "game" && !net && !paused) setPause(true);
@@ -507,6 +538,7 @@ function frame(now: number) {
       const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false } : readControls();
       for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
     }
+    game.topDown = topDown;
     game.draw(renderer, wire);
     phase = game.skyPhase; retro = game.level.classic ?? 0;
     hit = game.hitPulse; flash = game.flash;
@@ -531,9 +563,10 @@ function frame(now: number) {
     l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
     renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
   }
-  renderer.render({ gloss: retro && !wire ? 0.38 : 0, wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
+  updateMusic(mode === "game" ? game : null);
+  renderer.render({ gloss: retro && !wire && !(topDown && mode === "game") ? 0.38 : 0, wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
 }
 requestAnimationFrame(frame);
 
 // debugging / automated test hooks
-(window as any).hoverspeed = { get game() { return game; }, get editor() { return editor; }, get net() { return net; }, renderer, setWire, sfx };
+(window as any).hoverspeed = { get game() { return game; }, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };
