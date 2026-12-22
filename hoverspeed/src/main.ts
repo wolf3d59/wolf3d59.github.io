@@ -3,6 +3,7 @@
 import { model } from "./math.js";
 import { TEALS, shipMesh } from "./mesh.js";
 import { Level, World, buildWorld, generateLevel, validateLevel } from "./level.js";
+import { SECTIONS, nextSection, skyAt } from "./sky.js";
 import { Renderer } from "./renderer.js";
 import { buildStatic, drawFloaters, drawGoal } from "./scene.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
@@ -117,9 +118,10 @@ function show(m: Mode) {
 // starting / leaving games
 // ---------------------------------------------------------------------------
 
-function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "") {
+function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", sky = 0) {
   game = new Game(level, net, pilot(), gen, loadout);
   game.elapsed = elapsed;
+  game.sky0 = sky;
   game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
   game.padsTaken = game.padsTaken.map((_, i) => pads[i] === "1");
   game.onToast = toast;
@@ -139,11 +141,11 @@ function leave() {
   if (fromEditor) { fromEditor = false; openEditor(); } else show("menu");
 }
 
-/** Start a different level for everyone in the room. */
-function switchLevel(level: Level) {
+/** Start a level for everyone in the room, at the next time of day unless told otherwise. */
+function switchLevel(level: Level, sky = game ? nextSection(game.skyPhase) : 0) {
   const gen = (game?.gen ?? 0) + 1;
-  startGame(level, gen);
-  net?.sure(["lvl", gen, level, 0, 0]);
+  startGame(level, gen, 0, 0, "", sky);
+  net?.sure(["lvl", gen, level, 0, 0, "", sky]);
 }
 
 async function joinRoom() {
@@ -181,18 +183,21 @@ function onNet(from: number, m: any[]) {
   if (m[0] === "hello") {
     // answered by the lowest id that is not the one asking
     if (game && Math.min(net.selfId, ...net.others().filter((i) => i !== from)) === net.selfId) {
-      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask, game.padBits], from);
+      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask, game.padBits, game.sky0], from);
     }
     return;
   }
   if (m[0] === "lvl") {
     const gen = typeof m[1] === "number" ? m[1] : 0;
+    const sky = typeof m[6] === "number" && m[6] >= 0 && m[6] < 1e4 ? m[6] : 0;
+    // two pilots started the same level at once: agree on the lower id's sky
+    if (game && gen === game.gen && from < net.selfId) game.sky0 = sky;
     if (game && (gen < game.gen || (gen === game.gen && (from > net.selfId || JSON.stringify(m[2]) === JSON.stringify(game.level))))) return;
     let level: Level;
     try { level = validateLevel(m[2]); } catch { return; }
     clearInterval(helloTimer);
     status("");
-    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0, typeof m[5] === "string" ? m[5] : "");
+    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0, typeof m[5] === "string" ? m[5] : "", sky);
     return;
   }
   if (!game) return;
@@ -341,7 +346,7 @@ $("b-mute").onclick = () => { setMuted(!muted); $("b-mute").style.opacity = mute
 $("b-menu").onclick = () => setPause(!paused);
 $("p-resume").onclick = () => setPause(false);
 $("p-quit").onclick = leave;
-$("p-restart").onclick = () => { if (game) switchLevel(game.level); };
+$("p-restart").onclick = () => { if (game) switchLevel(game.level, game.skyPhase % SECTIONS.length); };
 $("p-invite").onclick = () => {
   if (!net) return;
   const url = location.origin + location.pathname + "?room=" + encodeURIComponent(net.code);
@@ -394,6 +399,7 @@ function frame(now: number) {
   renderer.resize();
   if (raw < 0.25) renderer.perf(raw);
   let hit = 0, flash = 0;
+  let phase = 4.5 - 4.5 * Math.cos(clock * 0.05); // the menu drifts through the sunsets
 
   if (mode === "game" && game) {
     if (!paused || net) {
@@ -402,10 +408,12 @@ function frame(now: number) {
       for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
     }
     game.draw(renderer);
+    phase = game.skyPhase;
     hit = game.hitPulse; flash = game.flash;
     updateHud(game);
   } else if (mode === "editor" && editor) {
     editor.draw(dt);
+    phase = 0;
   } else {
     // attract mode: a slow drift through the sector the seed field describes
     const seed = customIn.checked ? 0 : seedValue();
@@ -421,7 +429,7 @@ function frame(now: number) {
     l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
     renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
   }
-  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08] });
+  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: skyAt(phase) });
 }
 requestAnimationFrame(frame);
 

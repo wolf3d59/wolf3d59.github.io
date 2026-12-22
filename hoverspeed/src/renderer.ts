@@ -7,6 +7,7 @@
 // Post pass:   bloom + the "hit" wave/blur/chromatic distortion.
 
 import { Mat4, Vec3, cross, lookAt, mul, norm, perspective, sub } from "./math.js";
+import { Sky } from "./sky.js";
 import { LIN_STRIDE, Mesh, TRI_STRIDE } from "./mesh.js";
 
 const LV = 11; // line vertex: pos3 other3 side1 rgb3 flag1
@@ -15,6 +16,7 @@ const AV = 7; // additive vertex: pos3 rgba4
 const TRI_VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor;
 uniform mat4 uVP; uniform float uWire; uniform vec3 uFog; uniform float uFogK;
+uniform vec3 uSunDir; uniform vec3 uLight; uniform vec3 uAmb;
 varying vec3 vCol;
 void main(){
   vec4 p = uVP*vec4(aPos,1.0);
@@ -22,10 +24,9 @@ void main(){
   vec3 base = aColor.rgb; float e = aColor.a; vec3 col;
   if (uWire > 0.5) { col = base*(0.03 + e*0.2); }
   else {
-    vec3 sun = normalize(vec3(0.12,0.36,0.92));
-    float d = max(dot(aNormal,sun),0.0);
+    float d = max(dot(aNormal,uSunDir),0.0);
     float sky = aNormal.y*0.5+0.5;
-    vec3 lit = vec3(0.17,0.11,0.25) + vec3(1.25,0.62,0.38)*d + vec3(0.10,0.10,0.28)*sky;
+    vec3 lit = uAmb + uLight*d + uAmb*sky*0.8;
     col = base*lit + base*e*1.25;
   }
   float f = 1.0-exp(-p.w*uFogK);
@@ -72,6 +73,8 @@ precision highp float;
 precision mediump float;
 #endif
 varying vec2 vUv; uniform vec3 uRight; uniform vec3 uUp; uniform vec3 uFwd; uniform vec2 uTan; uniform float uWire; uniform float uTime;
+uniform vec3 uHz; uniform vec3 uMg; uniform vec3 uInd; uniform vec3 uTop; uniform vec3 uSunA; uniform vec3 uSunB; uniform vec3 uGlow;
+uniform float uSunEl; uniform float uMoonEl; uniform float uStars; uniform float uDay;
 float hash(float n){ return fract(sin(n*127.1)*43758.5453); }
 float hash2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float ridge(float az){
@@ -85,32 +88,40 @@ void main(){
   vec2 s = vUv*2.0-1.0;
   vec3 d = normalize(uFwd + uRight*s.x*uTan.x + uUp*s.y*uTan.y);
   float az = atan(d.x,d.z); float el = asin(clamp(d.y,-1.0,1.0));
-  float sunEl = 0.135; float sunR = 0.235;
-  vec2 sp = vec2(az*cos(el), el-sunEl); float r = length(sp);
+  float sunR = 0.235;
+  // offsets from the sun and moon in their own tangent planes, so they stay round high up
+  float cs = cos(uSunEl); float sn = sin(uSunEl);
+  vec2 sp = vec2(d.x, d.y*cs-d.z*sn); float r = d.y*sn+d.z*cs > 0.0 ? length(sp) : 2.0;
+  float cm = cos(uMoonEl); float sm = sin(uMoonEl);
+  float mz = d.z*0.97-d.x*0.243;
+  vec2 mp = vec2(d.x*0.97+d.z*0.243, d.y*cm-mz*sm); float mr = d.y*sm+mz*cm > 0.0 ? length(mp) : 2.0;
+  float moon = (1.0-smoothstep(0.096,0.1,mr))*smoothstep(0.086,0.092,length(mp-vec2(0.045,0.03)));
   float rd = ridge(az);
   float band = fract(sp.y*34.0);
-  float cut = smoothstep(0.11,-0.2,sp.y)*0.85;
+  float cut = (1.0-smoothstep(-0.2,0.11,sp.y))*0.85*(1.0-min(1.0,uDay*1.2));
   float inSun = step(r,sunR)*step(cut,band);
   vec3 col;
   if (uWire > 0.5) {
     col = vec3(0.0);
-    col += vec3(1.0,0.25,0.55)*step(r,sunR)*step(0.72,fract(sp.y*52.0))*0.55*step(rd,el);
-    col += vec3(0.55,0.2,0.9)*(1.0-smoothstep(0.0,0.0035,abs(el-rd)))*0.8;
-    col += vec3(0.45,0.1,0.6)*(1.0-smoothstep(0.0,0.002,abs(el)))*0.6;
-    if (el > 0.12) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.7,0.8,1.0)*step(0.994,hash2(g))*0.6; }
+    col += mix(uSunA,uSunB,0.25)*step(r,sunR)*step(0.72,fract(sp.y*52.0))*0.6*step(rd,el);
+    col += vec3(0.6,0.8,1.0)*moon*step(rd,el)*0.8;
+    col += (uMg*0.8+0.12)*(1.0-smoothstep(0.0,0.0035,abs(el-rd)))*0.9;
+    col += uMg*(1.0-smoothstep(0.0,0.002,abs(el)))*0.6;
+    if (el > 0.12) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.7,0.8,1.0)*step(1.0-0.006*uStars,hash2(g))*0.6; }
   } else if (el < 0.0) {
-    col = vec3(1.0,0.42,0.3)*exp(-abs(az)*2.6)*exp(el*16.0)*0.28;
+    col = uHz*exp(-abs(az)*2.6)*exp(el*16.0)*0.28;
   } else {
-    vec3 hz = vec3(1.0,0.46,0.22); vec3 mg = vec3(0.62,0.13,0.42); vec3 ind = vec3(0.10,0.04,0.24); vec3 top = vec3(0.02,0.01,0.07);
-    col = mix(hz,mg,smoothstep(0.0,0.28,el));
-    col = mix(col,ind,smoothstep(0.2,0.7,el));
-    col = mix(col,top,smoothstep(0.6,1.4,el));
-    col *= 0.55 + 0.45*exp(-abs(az)*0.9);
-    col += vec3(1.0,0.5,0.25)*exp(-r*4.0)*0.55;
-    vec3 sunc = mix(vec3(1.0,0.22,0.5),vec3(1.0,0.92,0.45),clamp(sp.y/sunR*0.5+0.55,0.0,1.0));
+    col = mix(uHz,uMg,smoothstep(0.0,0.28,el));
+    col = mix(col,uInd,smoothstep(0.2,0.7,el));
+    col = mix(col,uTop,smoothstep(0.6,1.4,el));
+    col *= mix(0.55 + 0.45*exp(-abs(az)*0.9), 0.85, uDay);
+    if (el > 0.2) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.8,0.85,1.0)*step(1.0-0.006*uStars,hash2(g))*min(uStars,1.0)*smoothstep(0.2,0.6,el)*(0.6+0.4*sin(uTime*2.0+g.x)); }
+    col += uGlow*exp(-r*4.0)*(r < sunR ? 0.15 : 1.0);
+    vec3 sunc = mix(uSunA,uSunB,clamp(sp.y/sunR*0.5+0.55,0.0,1.0));
     col = mix(col,sunc*0.95,inSun);
-    if (el > 0.2) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.8,0.85,1.0)*step(0.994,hash2(g))*smoothstep(0.2,0.6,el)*(0.6+0.4*sin(uTime*2.0+g.x)); }
-    if (el < rd) col = mix(vec3(0.06,0.02,0.09),vec3(0.16,0.05,0.14),el/rd*exp(-abs(az)*1.2));
+    col += vec3(0.12,0.17,0.3)*exp(-mr*5.0)*step(0.0,uMoonEl);
+    col = mix(col,vec3(0.86,0.93,1.0),moon);
+    if (el < rd) col = mix(uInd*0.25,uMg*0.27,el/rd*mix(exp(-abs(az)*1.2),0.8,uDay));
   }
   gl_FragColor = vec4(col,1.0);
 }`;
@@ -154,7 +165,7 @@ interface Target { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number
 
 export interface Camera { eye: Vec3; target: Vec3; up: Vec3; fov: number; fogScale: number }
 
-export interface FrameParams { wire: boolean; hit: number; flash: number; time: number; tint: Vec3 }
+export interface FrameParams { wire: boolean; hit: number; flash: number; time: number; tint: Vec3; sky: Sky }
 
 class Prog {
   p: WebGLProgram;
@@ -456,7 +467,8 @@ export class Renderer {
     const gl = this.gl;
     const wire = fp.wire ? 1 : 0;
     const fogK = (fp.wire ? 0.002 : 0.0024) * this.fogScale;
-    const fog: Vec3 = fp.wire ? [0, 0, 0] : [0.1, 0.035, 0.11];
+    const fog: Vec3 = fp.wire ? [0, 0, 0] : fp.sky.fog;
+    const sky = fp.sky;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fb);
     gl.viewport(0, 0, this.width, this.height);
@@ -476,6 +488,10 @@ export class Renderer {
     gl.uniform2f(this.pSky.loc("uTan"), (th * this.width) / this.height, th);
     gl.uniform1f(this.pSky.loc("uWire"), wire);
     gl.uniform1f(this.pSky.loc("uTime"), fp.time % (Math.PI * 2));
+    const v3 = (n: string, v: Vec3) => gl.uniform3fv(this.pSky.loc(n), v), f1 = (n: string, v: number) => gl.uniform1f(this.pSky.loc(n), v);
+    v3("uHz", sky.hz); v3("uMg", sky.mg); v3("uInd", sky.ind); v3("uTop", sky.top);
+    v3("uSunA", sky.sunA); v3("uSunB", sky.sunB); v3("uGlow", sky.glow);
+    f1("uSunEl", sky.sunEl); f1("uMoonEl", sky.moonEl); f1("uStars", sky.stars); f1("uDay", sky.day);
     this.fsq(this.pSky);
 
     // filled polygons
@@ -489,6 +505,9 @@ export class Renderer {
     gl.uniformMatrix4fv(this.pTri.loc("uVP"), false, this.vp);
     gl.uniform1f(this.pTri.loc("uWire"), wire);
     gl.uniform3fv(this.pTri.loc("uFog"), fog);
+    gl.uniform3fv(this.pTri.loc("uSunDir"), norm([0.12, 0.3 + Math.max(0, sky.sunEl) * 0.9, 0.92]));
+    gl.uniform3fv(this.pTri.loc("uLight"), sky.light);
+    gl.uniform3fv(this.pTri.loc("uAmb"), sky.amb);
     gl.uniform1f(this.pTri.loc("uFogK"), fogK);
     if (this.sTriN) { this.bind(this.pTri, this.sTri, triLayout, TRI_STRIDE); gl.drawArrays(gl.TRIANGLES, 0, this.sTriN); }
     if (this.dTri.n) {
@@ -543,7 +562,7 @@ export class Renderer {
     pass(this.pBright, this.scene.tex, this.bA, () => {
       gl.uniform1i(this.pBright.loc("uTex"), 0);
       gl.uniform2f(this.pBright.loc("uPx"), 1 / this.width, 1 / this.height);
-      gl.uniform1f(this.pBright.loc("uThresh"), fp.wire ? 0.18 : 0.66);
+      gl.uniform1f(this.pBright.loc("uThresh"), fp.wire ? 0.18 : 0.66 + sky.day * 0.2);
     });
     for (const k of [1, 2.2]) {
       pass(this.pBlur, this.bA.tex, this.bB, () => { gl.uniform1i(this.pBlur.loc("uTex"), 0); gl.uniform2f(this.pBlur.loc("uDir"), k / this.bA.w, 0); });

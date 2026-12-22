@@ -66,6 +66,7 @@
   /* ---------- hud ---------- */
   #hud { pointer-events:none; touch-action:none; }
   #hud > * { position:absolute; }
+  #hp .txt, #room { text-shadow:0 0 5px #000,0 0 3px #000,0 1px 2px #000; } /* readable against a daytime sky */
   #hp { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); width:min(34vw,210px); }
   #hp .bar { height:12px; border:1px solid var(--teal); background:rgba(0,0,0,.5); transform:skewX(-18deg); overflow:hidden; }
   #hp .fill { height:100%; width:100%; background:linear-gradient(90deg,var(--pink),var(--teal) 55%); transition:width .12s; box-shadow:0 0 10px var(--teal); }

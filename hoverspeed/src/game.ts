@@ -2,6 +2,7 @@
 // every client simulates its own craft and decides when *it* was hit; the
 // lowest-id player ("host") simulates the enemies and owns the clock.
 
+import { SECTION_SECONDS } from "./sky.js";
 import { Vec3, TAU, angDiff, clamp, model, project } from "./math.js";
 import { ENEMY_RED, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
 import { GOAL_RADIUS, Level, NAV_FAR, Nav, PAD_HALF, World, blocked, buildNav, buildWorld, clearLine, navDist, navField, navSteer, resolveCircle } from "./level.js";
@@ -71,6 +72,9 @@ export class Game {
   /** Supply tiles already absorbed (by anyone). */
   padsTaken: boolean[];
   elapsed = 0;
+  /** time-of-day section this level began in, and where the sky is now */
+  sky0 = 0;
+  get skyPhase() { return this.sky0 + (this.elapsed + this.wonFor) / SECTION_SECONDS; }
   won = false;
   finish = 0;
   wonFor = 0;
