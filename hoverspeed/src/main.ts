@@ -507,7 +507,7 @@ function frame(now: number) {
       const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false } : readControls();
       for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
     }
-    game.draw(renderer);
+    game.draw(renderer, wire);
     phase = game.skyPhase; retro = game.level.classic ?? 0;
     hit = game.hitPulse; flash = game.flash;
     updateHud(game);
@@ -516,22 +516,22 @@ function frame(now: number) {
     phase = 0;
   } else {
     // attract mode: a slow drift through the sector the seed field describes
-    const seed = (classic ? "c" : "") + (!classic && customIn.checked ? 0 : seedValue());
+    const seed = (classic ? (wire ? "w" : "c") : "") + (!classic && customIn.checked ? 0 : seedValue());
     if (!attract || seed !== attractSeed) {
       attractSeed = seed;
       attract = buildWorld(chosenLevel());
-      renderer.setStatic(buildStatic(attract));
+      renderer.setStatic(buildStatic(attract, true, !wire));
     }
     const l = attract.level, sp = l.spawn, a = clock * 0.06;
     renderer.begin();
     renderer.setCamera({ eye: [sp.x + Math.sin(a * 3) * 4, 9 + Math.sin(clock * 0.21) * 3, sp.z - 22], target: [sp.x + Math.sin(a * 2) * 10, 12, sp.z + 60], up: [0, 1, 0], fov: 1.15, fogScale: 1 });
-    drawFloaters(renderer, attract, clock);
+    drawFloaters(renderer, attract, clock, !wire);
     if (l.tiles) drawTiles(renderer, l.tiles, clock);
     retro = l.classic ?? 0;
     l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
     renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
   }
-  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
+  renderer.render({ gloss: retro && !wire ? 0.38 : 0, wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
 }
 requestAnimationFrame(frame);
 

@@ -16,10 +16,10 @@ const AV = 7; // additive vertex: pos3 rgba4
 const TRI_VS = `
 attribute vec3 aPos; attribute vec3 aNormal; attribute vec4 aColor;
 uniform mat4 uVP; uniform float uWire; uniform vec3 uFog; uniform float uFogK;
-uniform vec3 uSunDir; uniform vec3 uLight; uniform vec3 uAmb;
+uniform vec3 uSunDir; uniform vec3 uLight; uniform vec3 uAmb; uniform float uMir;
 varying vec3 vCol;
 void main(){
-  vec4 p = uVP*vec4(aPos,1.0);
+  vec4 p = uVP*vec4(aPos.x,uMir > 0.0 ? -aPos.y : aPos.y,aPos.z,1.0);
   gl_Position = p;
   vec3 base = aColor.rgb; float e = aColor.a; vec3 col;
   if (uWire > 0.5) { col = base*(0.03 + e*0.2); }
@@ -31,16 +31,18 @@ void main(){
   }
   float f = 1.0-exp(-p.w*uFogK);
   vCol = mix(col,uFog,f);
+  if (uMir > 0.0) vCol *= uMir*exp(-max(aPos.y,0.0)*0.16);
 }`;
 const TRI_FS = `precision mediump float; varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol,1.0); }`;
 
 const LINE_VS = `
 attribute vec3 aPos; attribute vec3 aOther; attribute float aSide; attribute vec4 aColor;
-uniform mat4 uVP; uniform vec2 uRes; uniform float uWidth; uniform float uWire; uniform float uFogK; uniform float uGain;
+uniform mat4 uVP; uniform vec2 uRes; uniform float uWidth; uniform float uWire; uniform float uFogK; uniform float uGain; uniform float uMir;
 varying vec3 vCol; varying float vSide;
 void main(){
   if (uWire < 0.5 && aColor.a < 0.5) { gl_Position = vec4(2.0,2.0,2.0,1.0); vCol = vec3(0.0); vSide = 0.0; return; }
-  vec4 a = uVP*vec4(aPos,1.0); vec4 b = uVP*vec4(aOther,1.0);
+  float my = uMir > 0.0 ? -1.0 : 1.0;
+  vec4 a = uVP*vec4(aPos.x,aPos.y*my,aPos.z,1.0); vec4 b = uVP*vec4(aOther.x,aOther.y*my,aOther.z,1.0);
   float near = 0.2;
   if (a.w < near && b.w < near) { gl_Position = vec4(2.0,2.0,2.0,1.0); vCol = vec3(0.0); vSide = 0.0; return; }
   if (a.w < near) a = mix(b,a,(b.w-near)/(b.w-a.w));
@@ -56,13 +58,15 @@ void main(){
   vSide = abs(aSide) > 1.5 ? -o : o;
   float f = exp(-a.w*uFogK);
   vCol = aColor.rgb*uGain*f;
+  if (uMir > 0.0) vCol *= uMir*exp(-max(aPos.y,0.0)*0.16);
 }`;
 const LINE_FS = `precision mediump float; varying vec3 vCol; varying float vSide;
 void main(){ float a = 1.0-smoothstep(0.45,1.0,abs(vSide)); gl_FragColor = vec4(vCol,a); }`;
 
 const ADD_VS = `
-attribute vec3 aPos; attribute vec4 aColor; uniform mat4 uVP; uniform float uFogK; varying vec3 vCol;
-void main(){ vec4 p = uVP*vec4(aPos,1.0); gl_Position = p; vCol = aColor.rgb*aColor.a*exp(-p.w*uFogK*0.6); }`;
+attribute vec3 aPos; attribute vec4 aColor; uniform mat4 uVP; uniform float uFogK; uniform float uMir; varying vec3 vCol;
+void main(){ vec4 p = uVP*vec4(aPos.x,uMir > 0.0 ? -aPos.y : aPos.y,aPos.z,1.0); gl_Position = p; vCol = aColor.rgb*aColor.a*exp(-p.w*uFogK*0.6);
+  if (uMir > 0.0) vCol *= uMir*exp(-max(aPos.y,0.0)*0.16)*step(0.1,aPos.y); }`;
 const ADD_FS = `precision mediump float; varying vec3 vCol; void main(){ gl_FragColor = vec4(vCol,1.0); }`;
 
 const QUAD_VS = `attribute vec2 aPos; varying vec2 vUv; void main(){ vUv = aPos*0.5+0.5; gl_Position = vec4(aPos,0.0,1.0); }`;
@@ -163,7 +167,10 @@ interface Target { fb: WebGLFramebuffer; tex: WebGLTexture; w: number; h: number
 
 export interface Camera { eye: Vec3; target: Vec3; up: Vec3; fov: number; fogScale: number }
 
-export interface FrameParams { wire: boolean; hit: number; flash: number; time: number; tint: Vec3; sky: Sky }
+const EAST: Vec3 = [1, 0, 0], NORTH: Vec3 = [0, 0, 1];
+
+/** gloss: how strongly the floor mirrors what stands on it (0 = not at all). */
+export interface FrameParams { gloss?: number; wire: boolean; hit: number; flash: number; time: number; tint: Vec3; sky: Sky }
 
 class Prog {
   p: WebGLProgram;
@@ -423,8 +430,8 @@ export class Renderer {
     this.addTri(a, c, d, col, alpha);
   }
   /** Camera-facing round glow, brightest in the middle and fading to nothing at the rim. */
-  glow(x: number, y: number, z: number, size: number, col: Vec3, alpha: number) {
-    const N = 16, r = this.camRight, u = this.camUp, d = this.dAdd;
+  glow(x: number, y: number, z: number, size: number, col: Vec3, alpha: number, r = this.camRight, u = this.camUp) {
+    const N = 16, d = this.dAdd;
     d.need(N * 9 * AV);
     const o = d.data;
     const put = (a: number, k: number, al: number) => {
@@ -441,6 +448,8 @@ export class Renderer {
       put(a, 0.5, mid); put(b, 1, 0); put(b, 0.5, mid);
     }
   }
+  /** The same glow lying on the ground: light spilt from something above it. */
+  pool(x: number, z: number, size: number, col: Vec3, alpha: number) { this.glow(x, 0.05, z, size, col, alpha, EAST, NORTH); }
   /** Camera-facing glow square: the sparks. */
   sprite(x: number, y: number, z: number, size: number, col: Vec3, alpha: number) {
     const r = this.camRight, u = this.camUp;
@@ -511,6 +520,8 @@ export class Renderer {
     f1("uSunEl", sky.sunEl); f1("uMoonEl", sky.moonEl); f1("uStars", sky.stars); f1("uDay", sky.day); f1("uBand", sky.band);
     this.fsq(this.pSky);
 
+    // everything once upside down under a black floor, then again for real on top
+    const geometry = (mirror: number) => {
     // filled polygons
     gl.depthMask(true);
     gl.enable(gl.DEPTH_TEST);
@@ -521,6 +532,7 @@ export class Renderer {
     gl.useProgram(this.pTri.p);
     gl.uniformMatrix4fv(this.pTri.loc("uVP"), false, this.vp);
     gl.uniform1f(this.pTri.loc("uWire"), wire);
+    gl.uniform1f(this.pTri.loc("uMir"), mirror);
     gl.uniform3fv(this.pTri.loc("uFog"), fog);
     gl.uniform3fv(this.pTri.loc("uSunDir"), norm([0.12, 0.3 + Math.max(0, sky.sunEl) * 0.9, 0.92]));
     gl.uniform3fv(this.pTri.loc("uLight"), sky.light);
@@ -544,6 +556,7 @@ export class Renderer {
     gl.uniform2f(this.pLine.loc("uRes"), this.width, this.height);
     gl.uniform1f(this.pLine.loc("uWidth"), (fp.wire ? 1.5 : 1.25) * this.scale);
     gl.uniform1f(this.pLine.loc("uWire"), wire);
+    gl.uniform1f(this.pLine.loc("uMir"), mirror);
     gl.uniform1f(this.pLine.loc("uFogK"), fogK);
     gl.uniform1f(this.pLine.loc("uGain"), fp.wire ? 1.25 : 1.0);
     if (this.sLinN) { this.bind(this.pLine, this.sLin, linLayout, LV); gl.drawArrays(gl.TRIANGLES, 0, this.sLinN); }
@@ -559,11 +572,19 @@ export class Renderer {
       gl.useProgram(this.pAdd.p);
       gl.uniformMatrix4fv(this.pAdd.loc("uVP"), false, this.vp);
       gl.uniform1f(this.pAdd.loc("uFogK"), fogK);
+      gl.uniform1f(this.pAdd.loc("uMir"), mirror);
       this.bind(this.pAdd, this.dAddBuf, [["aPos", 3], ["aColor", 4]], AV);
       gl.bufferData(gl.ARRAY_BUFFER, this.dAdd.data.subarray(0, this.dAdd.n), gl.DYNAMIC_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, this.dAdd.n / AV);
     }
     gl.disable(gl.BLEND);
+    };
+    if (fp.gloss && this.scale > 1) { // a device that had to drop its resolution goes without
+      geometry(fp.gloss);
+      gl.depthMask(true);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+    }
+    geometry(0);
     gl.disable(gl.DEPTH_TEST);
 
     // bloom

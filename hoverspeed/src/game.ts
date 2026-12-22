@@ -773,12 +773,14 @@ export class Game {
   }
   private camBack = 9.5; private camUp = 4.3;
 
-  draw(r: Renderer) {
-    if (this.staticDirty) { r.setStatic(buildStatic(this.world, false)); this.staticDirty = false; }
+  private drawnWire = false;
+  draw(r: Renderer, wire = false) {
+    // classic shapes come in two sets, one for each view
+    if (this.staticDirty || (this.classic && wire !== this.drawnWire)) { r.setStatic(buildStatic(this.world, false, !wire)); this.staticDirty = false; this.drawnWire = wire; }
     const t = this.t;
     r.begin();
     r.setCamera(this.camera(r.width / r.height));
-    drawFloaters(r, this.world, t);
+    drawFloaters(r, this.world, t, !wire);
     if (this.level.tiles) drawTiles(r, this.level.tiles, t);
     if (this.level.portal) drawPortal(r, this.level.portal.x, this.level.portal.z, t, clamp(this.portalT / PORTAL_HOLD, 0, 1));
     const padScale = this.classic ? C.RECHARGE_HALF / PAD_HALF : 1;

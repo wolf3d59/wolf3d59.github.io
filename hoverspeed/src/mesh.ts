@@ -32,6 +32,18 @@ export class Mesh {
     return this;
   }
 
+  /** Convex polygon with a colour and glow per corner; no outline. */
+  grad(pts: Vec3[], cols: Vec3[], emis: number[]): this {
+    const at = this.tri.length;
+    this.poly(pts, cols[0], 0, false);
+    let o = at;
+    for (let i = 1; i < pts.length - 1; i++) for (const k of [0, i, i + 1]) {
+      this.tri[o + 6] = cols[k][0]; this.tri[o + 7] = cols[k][1]; this.tri[o + 8] = cols[k][2]; this.tri[o + 9] = emis[k];
+      o += TRI_STRIDE;
+    }
+    return this;
+  }
+
   line(a: Vec3, b: Vec3, col: Vec3, flag = 0): this {
     const k = (p: Vec3) => `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)},${Math.round(p[2] * 50)}`;
     const ka = k(a), kb = k(b);
@@ -223,6 +235,8 @@ export interface BuiltObstacle {
   colliders: Collider[];
   /** Hovering, spinning part drawn every frame (local coords). */
   floater?: { mesh: Mesh; y: number; spin: number; /** a wheel facing local +z, this far out, instead of a turntable */ wheel?: number };
+  /** Classic shapes: a showier stand-in for the solid view, with its two light colours. */
+  solid?: { mesh: Mesh; floater?: BuiltObstacle["floater"]; a: Vec3; b: Vec3; /** height of the crown's glow, 0 = none */ crown: number };
   /** Rough footprint radius, for placement spacing. */
   radius: number;
 }
@@ -342,7 +356,143 @@ function buildClassic(kind: ClassicKind, group: number): BuiltObstacle {
     }
   }
   for (let i = 9; i < m.lin.length; i += LIN_STRIDE) m.lin[i] = 1;
-  return { mesh: m, colliders: col, radius, floater };
+  return { mesh: m, colliders: col, radius, floater, solid: buildShow(kind, group) };
+}
+
+/** Second colour for each group of levels, chosen to clash nicely with the first and the horizon. */
+const ACCENTS: Vec3[] = [
+  [1, 0.12, 0.7], [1, 0.3, 0.08], [0.1, 0.9, 1], [0.5, 1, 0.12], [0.2, 1, 0.65],
+  [0.75, 0.2, 1], [0.15, 1, 0.45], [0.2, 0.5, 1], [0, 0.95, 1], [1, 0.65, 0.1],
+];
+
+/** The solid-view versions: same footprints, all colour. */
+function buildShow(kind: ClassicKind, group: number): NonNullable<BuiltObstacle["solid"]> {
+  const m = new Mesh(), A = brighten(solidColour(group)), B = ACCENTS[group % ACCENTS.length], W: Vec3 = [1, 0.95, 0.85];
+  const k = (c: Vec3, s: number): Vec3 => [c[0] * s, c[1] * s, c[2] * s];
+  const mix = (p: Vec3, q: Vec3, t: number): Vec3 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+  const night: Vec3 = [0.05 + B[0] * 0.05, 0.04 + B[1] * 0.05, 0.09 + B[2] * 0.05];
+  /** glowing colour at the foot, night in the middle, the other colour at the brow */
+  const ramp = (f: number): [Vec3, number] => f < 0.55 ? [mix(k(B, 0.75), night, f / 0.55), 0.55 * (1 - f / 0.55)] : [mix(night, k(A, 0.6), (f - 0.55) / 0.45), 0.35 * ((f - 0.55) / 0.45)];
+  /** n-sided shaft with those colours washing up its faces */
+  const wash = (n: number, r0: number, r1: number, y0: number, y1: number, a0: number, f0 = 0, f1 = 1, sz = 1) => {
+    m.center = [0, (y0 + y1) / 2, 0];
+    const p = (i: number, f: number): Vec3 => { const a = a0 + (i / n) * TAU, r = r0 + (r1 - r0) * f; return [Math.sin(a) * r, y0 + (y1 - y0) * f, Math.cos(a) * r * sz]; };
+    const cuts = [0, 0.55, 1];
+    for (let i = 0; i < n; i++) for (let c = 0; c < 2; c++) {
+      const lo = cuts[c], hi = cuts[c + 1], [cl, el] = ramp(f0 + (f1 - f0) * lo), [ch, eh] = ramp(f0 + (f1 - f0) * hi);
+      m.grad([p(i, lo), p(i + 1, lo), p(i + 1, hi), p(i, hi)], [cl, cl, ch, ch], [el, el, eh, eh]);
+    }
+    if (r1 > 0.01) { const t: Vec3[] = []; for (let i = 0; i < n; i++) t.push(p(i, 1)); m.poly(t, night, 0, false); }
+    for (let i = 0; i < n; i++) { m.line(p(i, 1), p(i + 1, 1), A, 1); m.line(p(i, 0), p(i + 1, 0), B, 1); m.line(p(i, 0), p(i, 1), mix(A, B, 0.5), 1); }
+  };
+  /** lit bar without outline */
+  const bar = (x: number, y: number, z: number, w: number, h: number, d: number, c: Vec3, e = 1) => { const n = m.lin.length; m.box(x, y, z, w, h, d, c, e); m.lin.length = n; };
+  const Q = Math.PI / 4, R2 = Math.SQRT2;
+  let floater: BuiltObstacle["floater"], crown = 0;
+  const gem = (r: number, h: number, y: number, spin: number) => {
+    const g = new Mesh(); g.octa(0, 0, 0, r, h, r, B, 0.85);
+    for (let i = 0; i < g.lin.length; i += LIN_STRIDE) { g.lin[i + 6] = W[0]; g.lin[i + 7] = W[1]; g.lin[i + 8] = W[2]; g.lin[i + 9] = 1; }
+    floater = { mesh: g, y, spin }; crown = y;
+  };
+  switch (kind) {
+    case "cbox": {
+      wash(4, 2.35 * R2, 2.35 * R2, 0, 3.9, Q);
+      wash(4, 1.6 * R2, 1.25 * R2, 3.9, 4.7, Q, 0.55, 1);
+      // an emblem on every face: nested squares round a lit diamond
+      for (let f = 0; f < 4; f++) {
+        const s = Math.sin(f * TAU / 4), c = Math.cos(f * TAU / 4), P = (x: number, y: number, o: number): Vec3 => [x * c + (2.35 + o) * s, y, -x * s + (2.35 + o) * c];
+        m.center = [0, 2, 0];
+        const frame = (h: number, t: number, col: Vec3) => {
+          for (const [x0, x1, y0, y1] of [[-h, h, h - t, h], [-h, h, -h, t - h], [-h, t - h, t - h, h - t], [h - t, h, t - h, h - t]])
+            m.poly([P(x0, 1.95 + y0, 0.04), P(x1, 1.95 + y0, 0.04), P(x1, 1.95 + y1, 0.04), P(x0, 1.95 + y1, 0.04)], col, 0.95, false);
+        };
+        frame(1.6, 0.2, A); frame(1.12, 0.14, B);
+        m.grad([P(0, 1.25, 0.05), P(0.7, 1.95, 0.05), P(0, 2.65, 0.05), P(-0.7, 1.95, 0.05)], [B, A, W, A], [0.9, 0.9, 1, 0.9]);
+      }
+      gem(0.7, 1.15, 6.5, 1.4); break;
+    }
+    case "cpyramid": {
+      // three floating tiers with light in the gaps, and a capstone that has lifted off
+      const a0 = Math.PI / 2, R = 4.7, H = 5.1, at = (y: number) => R * (1 - y / H);
+      for (const [y0, y1] of [[0, 1.25], [1.5, 2.55], [2.8, 3.6]]) wash(3, at(y0), at(y1), y0, y1, a0, y0 / 3.6, Math.min(1, y1 / 3.6 + 0.15));
+      for (const y of [1.25, 2.55]) { const n = m.lin.length; m.prism(3, 0, 0, at(y) * 0.93, at(y + 0.25) * 0.93, y, y + 0.25, W, 1, a0); m.lin.length = n; }
+      const g = new Mesh(); g.prism(3, 0, 0, 1.35, 0, -0.75, 0.75, A, 0.9, a0, W);
+      for (let i = 9; i < g.lin.length; i += LIN_STRIDE) g.lin[i] = 1;
+      floater = { mesh: g, y: 5.4, spin: 0.9 }; crown = 5.1; break;
+    }
+    case "cbunker": {
+      wash(4, 3.25 * R2, 3.25 * R2, 0, 2.6, Q);
+      m.center = [0, 2.4, 0];
+      const a: Vec3 = [0, 3.9, -3.25], b: Vec3 = [0, 3.9, 3.25], q = (x: number, z: number): Vec3 => [x * 3.25, 2.6, z * 3.25];
+      // roof: panels fanning from a blazing ridge
+      for (const s of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const z0 = -3.25 + (i * 6.5) / 6, z1 = z0 + 6.5 / 6, on = i % 2 === 0, e0: Vec3 = [s * 3.25, 2.6, z0], e1: Vec3 = [s * 3.25, 2.6, z1];
+          m.grad([e0, e1, [0, 3.9, z1], [0, 3.9, z0]], [on ? k(B, 0.7) : night, on ? k(B, 0.7) : night, A, A], [on ? 0.4 : 0, on ? 0.4 : 0, 0.8, 0.8]);
+        }
+        const z = s * 3.3;
+        m.grad([q(-1, s), q(1, s), s < 0 ? a : b], [night, night, A], [0, 0, 0.9]);
+        m.grad([[-1, 0.05, z], [1, 0.05, z], [1, 1.9, z], [-1, 1.9, z]], [W, W, A, A], [1, 1, 0.5, 0.5]); // doorway full of light
+        for (const zz of [-2, 0, 2]) m.grad([[s * 3.3, 0.9, zz - 0.7], [s * 3.3, 0.9, zz + 0.7], [s * 3.3, 2, zz + 0.7], [s * 3.3, 2, zz - 0.7]], [A, A, W, W], [0.6, 0.6, 1, 1]);
+      }
+      bar(0, 3.82, 0, 0.3, 0.2, 6.6, W);
+      m.line(q(-1, -1), q(-1, 1), A, 1); m.line(q(1, -1), q(1, 1), A, 1);
+      crown = 4; break;
+    }
+    case "cwall": {
+      // a screen of slanting light between two pylons
+      m.center = [0, 1.9, 0];
+      for (const s of [-1, 1]) {
+        const x = s * 0.2;
+        m.grad([[x, 0, -4.4], [x, 0, 4.4], [x, 3.65, 4.4], [x, 3.65, -4.4]], [k(B, 0.55), k(A, 0.55), night, night], [0.5, 0.5, 0, 0]);
+        for (let i = 0; i < 7; i++) {
+          const z = -4.1 + i * 1.12, c = mix(B, A, i / 6), X = s * 0.24;
+          m.grad([[X, 0.3, z], [X, 0.3, z + 0.42], [X, 3.4, z + 1.42], [X, 3.4, z + 1.0]], [k(c, 0.5), k(c, 0.5), c, c], [0.3, 0.3, 1, 1]);
+        }
+        bar(0, 0, s * 4.4, 0.6, 3.9, 0.34, night, 0);
+        bar(0, 3.9, s * 4.4, 0.5, 0.35, 0.3, s < 0 ? B : A);
+        for (const X of [-0.32, 0.32]) m.line([X, 0, s * 4.6], [X, 3.9, s * 4.6], s < 0 ? B : A, 1);
+      }
+      bar(0, 3.62, 0, 0.5, 0.14, 8.6, W); break;
+    }
+    case "ccolumn": {
+      // a stair of light winding up a dark shaft, ringed by a halo
+      wash(8, 1.2, 1.05, 0, 5.4, Math.PI / 8);
+      m.center = [0, 3, 0];
+      for (let i = 0; i < 20; i++) {
+        const y = 0.3 + i * 0.24, a = Math.PI / 8 + (i / 8) * TAU, b = a + TAU / 8, r = 1.27 - (y / 5.4) * 0.15, c = mix(B, A, i / 19);
+        const P = (g: number, h: number): Vec3 => [Math.sin(g) * r, h, Math.cos(g) * r];
+        m.poly([P(a, y), P(b, y + 0.24), P(b, y + 0.6), P(a, y + 0.36)], c, 0.95, false);
+      }
+      const n = m.lin.length; m.prism(8, 0, 0, 0.75, 0.75, 5.4, 6.05, W, 1, Math.PI / 8); m.lin.length = n;
+      m.prism(8, 0, 0, 1.4, 1.0, 6.05, 6.5, night, 0, Math.PI / 8, A);
+      for (let i = 9; i < m.lin.length; i += LIN_STRIDE) m.lin[i] = 1;
+      const h = new Mesh();
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; h.octa(Math.sin(a) * 1.9, Math.sin(a * 2) * 0.15, Math.cos(a) * 1.9, 0.16, 0.26, 0.16, i % 2 ? A : B, 1); }
+      floater = { mesh: h, y: 5.7, spin: 1.1 }; crown = 5.7; break;
+    }
+    case "crail": {
+      m.center = [0, 0, 0];
+      for (const s of [-1, 1]) for (let i = 0; i < 8; i++) {
+        const z = -8.5 + i * 2.125, c0 = i % 2 ? A : B, c1 = i % 2 ? B : A;
+        m.grad([[s * 0.4, 0, z], [s * 0.4, 0, z + 2.125], [s * 0.4, 0.6, z + 2.125], [s * 0.4, 0.6, z]], [k(c0, 0.5), k(c1, 0.5), c1, c0], [0.4, 0.4, 0.8, 0.8]);
+      }
+      bar(0, 0, 0, 0.78, 0.6, 17, night, 0); bar(0, 0.6, 0, 0.32, 0.15, 17, W); break;
+    }
+    case "cmill": {
+      wash(4, 1.1, 0.55, 0, 5.2, Q);
+      m.octa(0, 5.7, 0, 0.4, 0.6, 0.4, W, 1);
+      const f = new Mesh(); f.center = [0, 0, -1];
+      for (let i = 0; i < 4; i++) {
+        const t = (i * TAU) / 4, s = Math.sin(t), o = Math.cos(t), P = (x: number, y: number, z: number): Vec3 => [x * o + y * s, y * o - x * s, z];
+        for (const z of [0.03, -0.03]) f.grad([P(0, 0.2, z), P(0.62, 3.25, z), P(-0.62, 3.25, z)], [B, A, A], [0.5, 1, 1]);
+        f.line(P(0, 0, 0), P(0.62, 3.25, 0), W, 1); f.line(P(0, 0, 0), P(-0.62, 3.25, 0), W, 1); f.line(P(0.62, 3.25, 0), P(-0.62, 3.25, 0), W, 1);
+      }
+      f.octa(0, 0, 0.1, 0.38, 0.38, 0.25, B, 1);
+      floater = { mesh: f, y: 3.8, spin: 1.6, wheel: 0.85 }; crown = 3.8; break;
+    }
+  }
+  return { mesh: m, floater, a: A, b: B, crown };
 }
 
 export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacle {

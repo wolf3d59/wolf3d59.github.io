@@ -95,6 +95,9 @@ early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 - **Robots** always come for you, fire more often the closer they are, and
   return a limited number of times. Orange ones are faster, tougher and aim
   ahead. Numbers, armor and speed grow with the level.
+- **Two looks:** the solid view has its own showier set of shapes, with a second
+  accent colour, floating crystals and a mirrored floor (dropped on slow devices);
+  wireframe keeps the plain ones.
 - 18 arenas repeat for as long as you last; the horizon and the solids change
   colour every three levels.
 

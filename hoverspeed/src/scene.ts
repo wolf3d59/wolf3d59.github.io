@@ -93,10 +93,10 @@ export function drawTiles(r: Renderer, tiles: Tile[], t: number) {
   }
 }
 
-export function buildStatic(w: World, withPads = true): Mesh {
+export function buildStatic(w: World, withPads = true, solid = false): Mesh {
   const m = new Mesh();
   const H = w.level.half;
-  for (const o of w.obstacles) m.append(o.built.mesh, model(o.spec.x, 0, o.spec.z, o.spec.r, 0, 0, o.spec.s));
+  for (const o of w.obstacles) m.append((solid && o.built.solid?.mesh) || o.built.mesh, model(o.spec.x, 0, o.spec.z, o.spec.r, 0, 0, o.spec.s));
 
   if (w.level.classic) {
     classicGround(m, w.level.classic, H);
@@ -140,9 +140,31 @@ function classicGround(m: Mesh, n: number, H: number) {
   for (let i = 0; i < 4; i++) for (const y of [0.05, 1.2]) m.lin.push(c[i][0], y, c[i][1], c[(i + 1) % 4][0], y, c[(i + 1) % 4][1], e[0], e[1], e[2], 1);
 }
 
-export function drawFloaters(r: Renderer, w: World, t: number) {
+/** Light a classic shape throws off in the solid view: spill on the floor, a breathing crown, runners. */
+function showLights(r: Renderer, o: { k: string; x: number; z: number; r: number }, s: { a: Vec3; b: Vec3; crown: number }, radius: number, t: number) {
+  const beat = 0.5 + 0.5 * Math.sin(t * 1.7 + o.x * 0.05 + o.z * 0.07); // rolls across the arena
+  if (o.k === "cwall" || o.k === "crail") {
+    const fx = Math.sin(o.r), fz = Math.cos(o.r), half = o.k === "cwall" ? 4.3 : 8.4, y = o.k === "cwall" ? 3.75 : 0.8;
+    for (const u of [-0.66, 0, 0.66]) r.pool(o.x + fx * half * u, o.z + fz * half * u, 4.2, u < 0 ? s.b : s.a, 0.2 + 0.08 * beat);
+    const u = (((t * 0.5 + o.x * 0.03) % 1) * 2 - 1) * half;
+    r.glow(o.x + fx * u, y, o.z + fz * u, 1.3, s.a, 0.8);
+    return;
+  }
+  r.pool(o.x, o.z, radius * 2.3 + 2, s.b, 0.3 + 0.16 * beat);
+  if (s.crown) r.glow(o.x, s.crown, o.z, 2.4 + beat * 1.2, s.a, 0.22 + 0.16 * beat);
+  if (o.k === "cpyramid") {
+    // a thread of light holding up the capstone
+    const w = 0.12 + beat * 0.1;
+    r.addQuad([o.x - w, 3.6, o.z], [o.x + w, 3.6, o.z], [o.x + w, 22, o.z], [o.x - w, 22, o.z], s.a, 0.35);
+    r.addQuad([o.x, 3.6, o.z - w], [o.x, 3.6, o.z + w], [o.x, 22, o.z + w], [o.x, 22, o.z - w], s.a, 0.35);
+  }
+}
+
+export function drawFloaters(r: Renderer, w: World, t: number, solid = false) {
   for (const o of w.obstacles) {
-    const f = o.built.floater;
+    const show = solid ? o.built.solid : undefined;
+    if (show) showLights(r, o.spec, show, o.built.radius, t);
+    const f = show ? show.floater : o.built.floater;
     if (!f) continue;
     const s = o.spec.s;
     if (f.wheel !== undefined) {
@@ -150,7 +172,7 @@ export function drawFloaters(r: Renderer, w: World, t: number) {
       r.mesh(f.mesh, model(o.spec.x + Math.sin(o.spec.r) * d, f.y * s, o.spec.z + Math.cos(o.spec.r) * d, o.spec.r, 0, t * f.spin + o.spec.x, s));
       continue;
     }
-    r.mesh(f.mesh, model(o.spec.x, (f.y + Math.sin(t * 1.3 + o.spec.v) * 0.8) * s, o.spec.z, t * f.spin + o.spec.r, 0, 0, s));
+    r.mesh(f.mesh, model(o.spec.x, (f.y + Math.sin(t * 1.3 + o.spec.v + (show ? o.spec.x : 0)) * (show ? 0.25 : 0.8)) * s, o.spec.z, t * f.spin + o.spec.r, 0, 0, s));
   }
 }
 
