@@ -239,39 +239,109 @@ const SOLIDS: Vec3[] = [
 ];
 const solidColour = (group: number): Vec3 => SOLIDS[((group % SOLIDS.length) + SOLIDS.length) % SOLIDS.length];
 
-/** The old arena shapes at their old proportions, long side along local z. */
+/**
+ * The old arena shapes at their old proportions, long side along local z, but
+ * dressed like the city: near-black masses, neon edges in the level's colour,
+ * bands of light and a lit crown. Decoration never leaves the collider's reach.
+ */
 function buildClassic(kind: ClassicKind, group: number): BuiltObstacle {
-  const m = new Mesh(), c = solidColour(group), body: Vec3 = [c[0] * 0.22 + 0.03, c[1] * 0.22 + 0.03, c[2] * 0.22 + 0.03], edge = brighten(c);
-  const lit = () => { for (let i = 9; i < m.lin.length; i += LIN_STRIDE) m.lin[i] = 1; };
-  const box = (w: number, d: number, more: object = {}): Collider => ({ t: "b", x: 0, z: 0, hw: w / 2, hd: d / 2, rot: 0, ...more });
+  const m = new Mesh(), neon = brighten(solidColour(group)), warm: Vec3 = [1, 0.86, 0.55];
+  const body: Vec3 = [0.07 + neon[0] * 0.05, 0.065 + neon[1] * 0.05, 0.11 + neon[2] * 0.05];
+  const edge: Vec3 = [neon[0] * 0.6 + 0.06, neon[1] * 0.6 + 0.06, neon[2] * 0.6 + 0.06], faint: Vec3 = [neon[0] * 0.35, neon[1] * 0.35, neon[2] * 0.35];
+  const collide = (w: number, d: number, more: object = {}): Collider => ({ t: "b", x: 0, z: 0, hw: w / 2, hd: d / 2, rot: 0, ...more });
+  /** always-lit square outline, just proud of the walls */
+  const rim = (y: number, w: number, d: number, c: Vec3 = neon) => {
+    const a = w / 2 + 0.05, b = d / 2 + 0.05, q: Vec3[] = [[-a, y, -b], [a, y, -b], [a, y, b], [-a, y, b]];
+    for (let k = 0; k < 4; k++) m.line(q[k], q[(k + 1) % 4], c, 1);
+  };
+  /** upright pinstripes on the two faces across z (or x) */
+  const stripes = (y0: number, y1: number, w: number, d: number, at: number[], alongX: boolean, c: Vec3 = faint) => {
+    for (const f of at) for (const s of [-1, 1]) {
+      const p = (y: number): Vec3 => alongX ? [f * w, y, s * (d / 2 + 0.05)] : [s * (w / 2 + 0.05), y, f * d];
+      m.line(p(y0), p(y1), c, 1);
+    }
+  };
   let col: Collider[] = [], radius = 3, floater: BuiltObstacle["floater"];
   switch (kind) {
-    case "cbox": m.box(0, 0, 0, 4.7, 4.7, 4.7, body, 0, 0, edge); col = [box(4.7, 4.7)]; radius = 3.4; break;
-    case "cpyramid": m.prism(3, 0, 0, 4.7, 0, 0, 5.1, body, 0, Math.PI / 2, edge); col = [{ t: "c", x: 0, z: 0, r: 2.7 }]; radius = 4.7; break;
+    case "cbox": {
+      // a vault: a band of light round the waist, stepped roof, lit core
+      m.box(0, 0, 0, 4.7, 3.9, 4.7, body, 0, 0, edge);
+      m.box(0, 3.9, 0, 3.5, 0.55, 3.5, body, 0, 0, edge);
+      m.box(0, 4.45, 0, 1.8, 0.25, 1.8, neon, 1, 0, neon);
+      m.box(0, 2.5, 0, 4.78, 0.22, 4.78, neon, 0.9, 0, neon);
+      rim(0.08, 4.7, 4.7, faint); rim(3.95, 4.7, 4.7);
+      for (const x of [true, false]) stripes(0.1, 2.5, 4.7, 4.7, [-0.25, 0, 0.25], x);
+      col = [collide(4.7, 4.7)]; radius = 3.4; break;
+    }
+    case "cpyramid": {
+      // dark slopes, two contour lines, a glowing tip
+      const H = 5.1, R = 4.7, a0 = Math.PI / 2, cut = 0.74;
+      m.prism(3, 0, 0, R, R * (1 - cut), 0, H * cut, body, 0, a0, edge);
+      m.prism(3, 0, 0, R * (1 - cut), 0, H * cut, H, neon, 0.9, a0, neon);
+      for (const f of [0.02, 0.28, 0.51]) for (let k = 0; k < 3; k++) {
+        const r = R * (1 - f) + 0.08, p = (n: number): Vec3 => [Math.sin(a0 + (n / 3) * TAU) * r, H * f + 0.03, Math.cos(a0 + (n / 3) * TAU) * r];
+        m.line(p(k), p(k + 1), f < 0.1 ? neon : faint, 1);
+      }
+      col = [{ t: "c", x: 0, z: 0, r: 2.7 }]; radius = 4.7; break;
+    }
     case "cbunker": {
+      // gabled hall: lit slits in the walls, a ridge of light, a doorway at each end
       m.box(0, 0, 0, 6.5, 2.6, 6.5, body, 0, 0, edge);
       m.center = [0, 2.6, 0];
       const a: Vec3 = [0, 3.9, -3.25], b: Vec3 = [0, 3.9, 3.25], q = (x: number, z: number): Vec3 => [x * 3.25, 2.6, z * 3.25];
-      m.poly([q(-1, -1), q(-1, 1), b, a], body, 0.1, true, edge); m.poly([q(1, -1), q(1, 1), b, a], body, 0.1, true, edge);
+      m.poly([q(-1, -1), q(-1, 1), b, a], body, 0, true, edge); m.poly([q(1, -1), q(1, 1), b, a], body, 0, true, edge);
       m.poly([q(-1, -1), q(1, -1), a], body, 0, true, edge); m.poly([q(-1, 1), q(1, 1), b], body, 0, true, edge);
-      col = [box(6.5, 6.5, { low: true })]; radius = 4.6; break;
+      m.box(0, 3.84, 0, 0.28, 0.16, 6.6, neon, 1, 0, neon);
+      for (const z of [-1.9, 0, 1.9]) m.box(0, 1.55, z, 6.6, 0.3, 1.2, warm, 0.75, 0, warm);
+      rim(2.62, 6.5, 6.5); rim(0.08, 6.5, 6.5, faint);
+      for (const s of [-1, 1]) {
+        const z = s * 3.31, d: Vec3[] = [[-0.9, 0.05, z], [-0.9, 1.7, z], [0.9, 1.7, z], [0.9, 0.05, z]];
+        for (let k = 0; k < 3; k++) m.line(d[k], d[k + 1], neon, 1);
+      }
+      col = [collide(6.5, 6.5, { low: true })]; radius = 4.6; break;
     }
-    case "cwall": m.box(0, 0, 0, 0.5, 3.9, 9.1, body, 0, 0, edge); col = [box(0.5, 9.1)]; radius = 4.6; break;
-    case "ccolumn": m.prism(8, 0, 0, 1.4, 1.4, 0, 6.5, body, 0, Math.PI / 8, edge); col = [{ t: "c", x: 0, z: 0, r: 1.35 }]; radius = 1.4; break;
-    case "crail": m.box(0, 0, 0, 0.8, 0.75, 17, body, 0, 0, edge); col = [box(0.8, 17, { low: true, rail: true })]; radius = 8.5; break;
+    case "cwall": {
+      // a dark slab with a neon coping and slim uprights
+      m.box(0, 0, 0, 0.5, 3.65, 9.1, body, 0, 0, edge);
+      m.box(0, 3.65, 0, 0.56, 0.25, 9.1, neon, 1, 0, neon);
+      stripes(0.1, 3.6, 0.5, 9.1, [-0.375, -0.25, -0.125, 0, 0.125, 0.25, 0.375], false);
+      for (const s of [-1, 1]) { m.line([s * 0.3, 0.9, -4.5], [s * 0.3, 0.9, 4.5], neon, 1); m.box(0, 0, s * 4.4, 0.7, 3.9, 0.3, body, 0, 0, edge); }
+      col = [collide(0.5, 9.1)]; radius = 4.6; break;
+    }
+    case "ccolumn": {
+      // banded shaft under a lantern
+      const a0 = Math.PI / 8;
+      m.prism(8, 0, 0, 1.4, 1.4, 0, 0.5, body, 0, a0, edge);
+      m.prism(8, 0, 0, 1.15, 1.15, 0.5, 5.3, body, 0, a0, faint);
+      for (const y of [1.6, 3.7]) m.prism(8, 0, 0, 1.24, 1.24, y, y + 0.2, neon, 0.9, a0, neon);
+      m.prism(8, 0, 0, 0.8, 0.8, 5.3, 6.0, warm, 0.9, a0, warm);
+      m.prism(8, 0, 0, 1.4, 1.1, 6.0, 6.5, body, 0, a0, neon);
+      col = [{ t: "c", x: 0, z: 0, r: 1.35 }]; radius = 1.4; break;
+    }
+    case "crail": {
+      // a dark kerb with one strip of light along the top
+      m.box(0, 0, 0, 0.8, 0.6, 17, body, 0, 0, edge);
+      m.box(0, 0.6, 0, 0.3, 0.15, 17, neon, 1, 0, neon);
+      col = [collide(0.8, 17, { low: true, rail: true })]; radius = 8.5; break;
+    }
     case "cmill": {
+      // tapering pylon, a beacon on top, sails rimmed with light
       m.prism(4, 0, 0, 1.1, 0.55, 0, 5.2, body, 0, Math.PI / 4, edge);
+      for (const y of [1.3, 2.6]) { const w = (1.1 - (0.55 * y) / 5.2) * Math.SQRT2; rim(y, w, w); }
+      m.octa(0, 5.6, 0, 0.32, 0.5, 0.32, warm, 1);
       const f = new Mesh(); f.center = [0, 0, -1];
       for (let k = 0; k < 4; k++) {
-        const t = (k * TAU) / 4, s = Math.sin(t), o = Math.cos(t), P = (x: number, y: number): Vec3 => [x * o + y * s, y * o - x * s, 0];
-        f.poly([P(0, 0), P(0.52, 3.25), P(-0.52, 3.25)], c, 0.5, true, edge);
+        const t = (k * TAU) / 4, s = Math.sin(t), o = Math.cos(t), P = (x: number, y: number, z = 0): Vec3 => [x * o + y * s, y * o - x * s, z];
+        f.poly([P(0, 0), P(0.52, 3.25), P(-0.52, 3.25)], body, 0.1, true, neon);
+        for (const z of [0.03, -0.03]) f.poly([P(0.42, 2.6, z), P(0.52, 3.25, z), P(-0.52, 3.25, z), P(-0.42, 2.6, z)], neon, 1, false); // seen from both sides
       }
+      f.octa(0, 0, 0.1, 0.3, 0.3, 0.2, warm, 1);
       for (let i = 9; i < f.lin.length; i += LIN_STRIDE) f.lin[i] = 1;
       floater = { mesh: f, y: 3.8, spin: 1.6, wheel: 0.8 };
-      col = [box(1.5, 1.5)]; radius = 1.2; break;
+      col = [collide(1.5, 1.5)]; radius = 1.2; break;
     }
   }
-  lit();
+  for (let i = 9; i < m.lin.length; i += LIN_STRIDE) m.lin[i] = 1;
   return { mesh: m, colliders: col, radius, floater };
 }
 
