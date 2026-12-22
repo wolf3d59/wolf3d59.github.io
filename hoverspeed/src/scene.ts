@@ -10,7 +10,21 @@ export const GOLD: Vec3 = [1.0, 0.82, 0.25];
 export const HEAL: Vec3 = [0.15, 1.0, 0.4];
 export const DONE: Vec3 = [0.15, 0.55, 0.6];
 
-export function buildStatic(w: World): Mesh {
+/** Supply tile: a glowing square with a plus, centred on the origin. */
+export const padMesh = (() => {
+  const m = new Mesh(), s = PAD_HALF, y = 0.04, a = s * 0.62, b = s * 0.2, y2 = 0.07;
+  m.center = [0, -1, 0];
+  m.poly([[-s, y, -s], [s, y, -s], [s, y, s], [-s, y, s]], [0.05, 0.4, 0.16], 0.5, false);
+  m.poly([[-a, y2, -b], [a, y2, -b], [a, y2, b], [-a, y2, b]], HEAL, 1, false);
+  m.poly([[-b, y2, -a], [b, y2, -a], [b, y2, a], [-b, y2, a]], HEAL, 1, false);
+  const q: Vec3[] = [[-s, y2, -s], [s, y2, -s], [s, y2, s], [-s, y2, s]];
+  for (let i = 0; i < 4; i++) m.lin.push(...q[i], ...q[(i + 1) % 4], HEAL[0], HEAL[1], HEAL[2], 1);
+  m.lin.push(-a, y2, 0, a, y2, 0, HEAL[0], HEAL[1], HEAL[2], 0);
+  m.lin.push(0, y2, -a, 0, y2, a, HEAL[0], HEAL[1], HEAL[2], 0);
+  return m;
+})();
+
+export function buildStatic(w: World, withPads = true): Mesh {
   const m = new Mesh();
   const H = w.level.half;
   for (const o of w.obstacles) m.append(o.built.mesh, model(o.spec.x, 0, o.spec.z, o.spec.r, 0, 0, o.spec.s));
@@ -34,20 +48,7 @@ export function buildStatic(w: World): Mesh {
       m.lin.push(x, 0, z, x, 3, z, f[0], f[1], f[2], 1);
     }
   }
-  // health pads: a glowing square with a plus
-  for (const p of w.level.pads) {
-    const s = PAD_HALF, y = 0.04;
-    m.center = [p.x, -1, p.z];
-    m.poly([[p.x - s, y, p.z - s], [p.x + s, y, p.z - s], [p.x + s, y, p.z + s], [p.x - s, y, p.z + s]], [0.05, 0.4, 0.16], 0.5, false);
-    const a = s * 0.62, b = s * 0.2, y2 = 0.07;
-    m.poly([[p.x - a, y2, p.z - b], [p.x + a, y2, p.z - b], [p.x + a, y2, p.z + b], [p.x - a, y2, p.z + b]], HEAL, 1, false);
-    m.poly([[p.x - b, y2, p.z - a], [p.x + b, y2, p.z - a], [p.x + b, y2, p.z + a], [p.x - b, y2, p.z + a]], HEAL, 1, false);
-    const q: Vec3[] = [[p.x - s, y2, p.z - s], [p.x + s, y2, p.z - s], [p.x + s, y2, p.z + s], [p.x - s, y2, p.z + s]];
-    for (let i = 0; i < 4; i++) m.lin.push(...q[i], ...q[(i + 1) % 4], HEAL[0], HEAL[1], HEAL[2], 1);
-    const pl: Vec3[] = [[p.x - a, y2, p.z], [p.x + a, y2, p.z], [p.x, y2, p.z - a], [p.x, y2, p.z + a]];
-    m.lin.push(...pl[0], ...pl[1], HEAL[0], HEAL[1], HEAL[2], 0);
-    m.lin.push(...pl[2], ...pl[3], HEAL[0], HEAL[1], HEAL[2], 0);
-  }
+  if (withPads) for (const p of w.level.pads) m.append(padMesh, model(p.x, 0, p.z));
   return m;
 }
 

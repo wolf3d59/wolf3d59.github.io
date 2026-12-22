@@ -5,7 +5,7 @@ import { TEALS, shipMesh } from "./mesh.js";
 import { Level, World, buildWorld, generateLevel, validateLevel } from "./level.js";
 import { Renderer } from "./renderer.js";
 import { buildStatic, drawFloaters, drawGoal } from "./scene.js";
-import { Game } from "./game.js";
+import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
 import { initInput, readControls } from "./input.js";
@@ -58,6 +58,42 @@ function customLevel(): Level | null {
 function refreshCustom() { $("custom-row").classList.toggle("show", !!customLevel()); if (!customLevel()) customIn.checked = false; }
 refreshCustom();
 
+// ---- loadout: six points to split between ammo, speed and armor
+let loadout: Loadout = { ammo: 2, speed: 2, armor: 2 };
+try {
+  const l = JSON.parse(store.get("hoverspeed.loadout") || "null");
+  const ok = (v: any) => Number.isInteger(v) && v >= 1 && v <= 4;
+  if (l && ok(l.ammo) && ok(l.speed) && ok(l.armor) && l.ammo + l.speed + l.armor <= LOADOUT_POINTS) loadout = { ammo: l.ammo, speed: l.speed, armor: l.armor };
+} catch { /* keep the default */ }
+function renderLoadout() {
+  const box = $("loadout"), left = LOADOUT_POINTS - loadout.ammo - loadout.speed - loadout.armor;
+  $("load-label").textContent = `Loadout — trade ammo, speed and armor (${left} point${left === 1 ? "" : "s"} spare)`;
+  box.innerHTML = "";
+  const rows: [keyof Loadout, string, (v: number) => string][] = [
+    ["ammo", "AMMO", (v) => `${AMMO_FOR[v]} rounds`],
+    ["speed", "SPEED", (v) => (v === 2 ? "standard" : `${v < 2 ? "−" : "+"}${Math.abs(Math.round((SPEED_FOR[v] - 1) * 100))}% thrust`)],
+    ["armor", "ARMOR", (v) => `${HULL_FOR[v]} hull`],
+  ];
+  for (const [key, label, describe] of rows) {
+    const v = loadout[key], row = document.createElement("div");
+    row.className = "lr";
+    const name = document.createElement("span"); name.textContent = label;
+    const btn = (text: string, d: number, enabled: boolean) => {
+      const b = document.createElement("button");
+      b.textContent = text; b.disabled = !enabled;
+      b.setAttribute("aria-label", `${d < 0 ? "Less" : "More"} ${label.toLowerCase()}`);
+      b.onclick = () => { loadout[key] += d; store.set("hoverspeed.loadout", JSON.stringify(loadout)); renderLoadout(); };
+      return b;
+    };
+    const pips = document.createElement("div"); pips.className = "pips";
+    for (let i = 1; i <= 4; i++) { const p = document.createElement("i"); if (i <= v) p.className = "on"; pips.appendChild(p); }
+    const val = document.createElement("span"); val.className = "val"; val.textContent = describe(v);
+    row.append(name, btn("−", -1, v > 1), pips, btn("+", 1, v < 4 && left > 0), val);
+    box.appendChild(row);
+  }
+}
+renderLoadout();
+
 const seedValue = () => Math.max(1, Math.min(999999, parseInt(seedIn.value, 10) || 1));
 function chosenLevel(): Level {
   const c = customIn.checked ? customLevel() : null;
@@ -80,13 +116,15 @@ function show(m: Mode) {
 // starting / leaving games
 // ---------------------------------------------------------------------------
 
-function startGame(level: Level, gen: number, elapsed = 0, mask = 0) {
-  game = new Game(level, net, pilot(), gen);
+function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "") {
+  game = new Game(level, net, pilot(), gen, loadout);
   game.elapsed = elapsed;
   game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
+  game.padsTaken = game.padsTaken.map((_, i) => pads[i] === "1");
   game.onToast = toast;
   const pips = $("pips");
   pips.innerHTML = "";
+  hudHp = hudAmmo = -1;
   level.goals.forEach(() => pips.appendChild(document.createElement("i")));
   $("room").textContent = net ? `ROOM ${net.code}` : level.name.toUpperCase();
   show("game");
@@ -142,7 +180,7 @@ function onNet(from: number, m: any[]) {
   if (m[0] === "hello") {
     // answered by the lowest id that is not the one asking
     if (game && Math.min(net.selfId, ...net.others().filter((i) => i !== from)) === net.selfId) {
-      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask], from);
+      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask, game.padBits], from);
     }
     return;
   }
@@ -153,7 +191,7 @@ function onNet(from: number, m: any[]) {
     try { level = validateLevel(m[2]); } catch { return; }
     clearInterval(helloTimer);
     status("");
-    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0);
+    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0, typeof m[5] === "string" ? m[5] : "");
     return;
   }
   if (!game) return;
@@ -216,21 +254,28 @@ function drawRadar(g: Game) {
     else { rc.moveTo(px, py - size * 1.5); rc.lineTo(px + size * 1.3, py + size); rc.lineTo(px - size * 1.3, py + size); }
     rc.fill();
   };
-  for (const p of g.level.pads) dot(p.x, p.z, "#2dff66", 4, "sq", false);
+  g.level.pads.forEach((p, i) => { if (!g.padsTaken[i]) dot(p.x, p.z, "#2dff66", 4, "sq", false); });
   g.level.goals.forEach((p, i) => { if (!g.collected[i]) dot(p.x, p.z, "#ffd040", 5, "di", true); });
-  for (const e of g.enemies) if (e.alive) dot(e.x, e.z, "#ff4030", 4, "tri", false);
+  for (const e of g.enemies) if (e.alive) dot(e.x, e.z, e.elite ? "#5dff7a" : "#ff4030", e.elite ? 5 : 4, "tri", false);
   for (const p of g.remotes.values()) if (p.alive) dot(p.x, p.z, "#7ff", 4.5, "tri", true);
   rc.fillStyle = "#fff";
   rc.beginPath(); rc.moveTo(c, c - 9); rc.lineTo(c + 6, c + 6); rc.lineTo(c - 6, c + 6); rc.fill();
 }
 
-let hudHp = -1, hudT = "";
+let hudHp = -1, hudT = "", hudAmmo = -1;
 function updateHud(g: Game) {
   const hp = Math.max(0, Math.round(g.me.hp));
   if (hp !== hudHp) {
     hudHp = hp;
-    $("hp-fill").style.width = hp + "%";
+    $("hp-fill").style.width = Math.min(100, (hp / g.maxHp) * 100) + "%";
     $("hp-txt").textContent = g.me.alive || g.won ? `HULL ${hp}` : "REZZING…";
+  }
+  const ammo = Math.floor(g.me.ammo);
+  if (ammo !== hudAmmo) {
+    hudAmmo = ammo;
+    $("ammo-fill").style.width = (ammo / g.maxAmmo) * 100 + "%";
+    $("ammo-txt").textContent = ammo > 0 ? `AMMO ${ammo}` : "AMMO OUT";
+    $("ammo-txt").classList.toggle("dry", ammo === 0);
   }
   const t = fmt(g.won ? g.finish : g.elapsed);
   if (t !== hudT) { hudT = t; $("timer").textContent = t; }

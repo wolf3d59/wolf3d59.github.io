@@ -46,9 +46,18 @@ TypeScript sources are served next to it: the source map points at
 - **Goals** are gold gems under a beam of light you can spot over the
   rooftops; each one must be touched once by any player. The diamonds under the
   timer fill in as they are found.
-- **Green squares** recharge your hull while you sit on them.
-- **Red craft** wander near their posts and shoot when they can see you.
-  Three hits derezzes one; it comes back later.
+- **Loadout:** before you launch, split six points between ammo (16–52
+  rounds), speed and armor (70–170 hull).
+- **Ammo is limited** and does not regenerate.
+- **Green squares** are supply tiles: touching one absorbs it for +10 ammo
+  and +25 hull. Each can be used once, by one player, so the team shares a
+  limited supply (14 per generated sector). A tile is left alone if you are
+  already full.
+- **Red craft** camp near their posts, mostly in the open plazas. When they
+  see you, get shot at, or you pass close by, they hunt you through the
+  maze by the shortest route, and give up when the trail goes cold. One hit
+  derezzes them. **Elites** are black with glowing green outlines, take two
+  hits, shoot faster and lead their shots. All of them come back later.
 - Getting hit warps and blurs the whole screen. Lose all hull and you derez
   and respawn at the start a few seconds later — the clock keeps running.
 - When the last goal is found every craft derezzes and the time is recorded.

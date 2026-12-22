@@ -4,10 +4,10 @@
 
 import { Vec3, TAU, angDiff, clamp, model, project } from "./math.js";
 import { ENEMY_RED, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
-import { GOAL_RADIUS, Level, PAD_HALF, World, blocked, buildWorld, clearLine, resolveCircle } from "./level.js";
+import { GOAL_RADIUS, Level, NAV_FAR, Nav, PAD_HALF, World, blocked, buildNav, buildWorld, clearLine, navDist, navField, navSteer, resolveCircle } from "./level.js";
 import { Camera, Renderer } from "./renderer.js";
 import { Fx } from "./fx.js";
-import { GOLD, HEAL, buildStatic, drawFloaters, drawGoal } from "./scene.js";
+import { GOLD, HEAL, buildStatic, drawFloaters, drawGoal, padMesh } from "./scene.js";
 import { Controls } from "./input.js";
 import { Net } from "./net.js";
 import { sfx } from "./audio.js";
@@ -16,8 +16,18 @@ const SHIP_R = 1.7;
 const ACCEL = 58, TURN = 2.3;
 const BOLT_SPEED = 130, BOLT_LIFE = 1.5, FIRE_CD = 0.2;
 const EBOLT_SPEED = 70, EBOLT_LIFE = 2.6, EBOLT_DMG = 14;
-const ENEMY_HP = 3, ENEMY_RESPAWN = 24, ENEMY_SIGHT = 95;
+const ENEMY_RESPAWN = 24, ENEMY_SIGHT = 95;
+const ELITE_GREEN: Vec3 = [0.25, 1.0, 0.4];
+
+/** Points spent on each of ammo / speed / armor, 1..4 each. */
+export interface Loadout { ammo: number; speed: number; armor: number }
+export const LOADOUT_POINTS = 6;
+export const AMMO_FOR = [0, 16, 28, 40, 52];
+export const SPEED_FOR = [0, 0.85, 1, 1.15, 1.3];
+export const HULL_FOR = [0, 70, 100, 135, 170];
 const RESPAWN = 3.5;
+/** A supply tile is absorbed by whoever touches it first: one-off, shared by the whole team. */
+export const PAD_AMMO = 10, PAD_HULL = 25;
 const GREEN: Vec3 = [0.25, 1.0, 0.3];
 const EBOLT: Vec3 = [1.0, 0.4, 0.15];
 
@@ -30,24 +40,36 @@ interface Remote extends Body {
 interface Enemy extends Body {
   hp: number; alive: boolean; respawn: number; home: { x: number; z: number };
   wx: number; wz: number; wt: number; think: number; target: number; cd: number; flash: number;
+  /** Elites are black with green outlines and take two hits. */
+  elite: boolean;
+  /** Seconds left of hunting the target after losing sight of it. */
+  alert: number; sees: boolean;
   tx: number; tz: number; tyaw: number;
 }
-interface Bolt { x: number; z: number; dx: number; dz: number; yaw: number; speed: number; life: number; enemy: boolean; mine: boolean }
+interface Bolt { x: number; z: number; dx: number; dz: number; yaw: number; speed: number; life: number; enemy: boolean; mine: boolean; owner: number }
 
 const greenBolt = boltMesh(GREEN);
 const redBolt = boltMesh(EBOLT);
 const enemyMesh = shipMesh(ENEMY_RED);
+const eliteMesh = shipMesh([0.02, 0.02, 0.03], ELITE_GREEN);
 const teal: Mesh[] = TEALS.map((c) => shipMesh(c));
 
 export class Game {
   world: World;
   fx = new Fx();
-  me: Body & { hp: number; alive: boolean; respawn: number; safe: number; cd: number };
+  me: Body & { hp: number; alive: boolean; respawn: number; safe: number; cd: number; ammo: number };
+  maxHp: number; maxAmmo: number; private accel: number;
+  private nav: Nav | null = null;
+  private homeF: (Uint16Array | undefined)[] = [];
+  private fields = new Map<number, { f: Uint16Array; age: number }>();
+  private camDist = 9.5;
   myId: number;
   remotes = new Map<number, Remote>();
   enemies: Enemy[] = [];
   bolts: Bolt[] = [];
   collected: boolean[];
+  /** Supply tiles already absorbed (by anyone). */
+  padsTaken: boolean[];
   elapsed = 0;
   won = false;
   finish = 0;
@@ -55,31 +77,34 @@ export class Game {
   hitPulse = 0;
   shake = 0;
   flash = 0;
-  healing = false;
   private camYaw = 0;
   private camX = 0; private camZ = 0;
   private t = 0;
   private sendS = 0; private sendE = 0;
   private staticDirty = true;
-  private padBeep = 0;
   onToast: (text: string, color?: string) => void = () => {};
 
-  constructor(public level: Level, public net: Net | null, public name: string, public gen: number) {
+  constructor(public level: Level, public net: Net | null, public name: string, public gen: number, loadout: Loadout = { ammo: 2, speed: 2, armor: 2 }) {
+    const lv = (v: number) => clamp(Math.round(v) || 2, 1, 4);
+    this.maxAmmo = AMMO_FOR[lv(loadout.ammo)]; this.accel = ACCEL * SPEED_FOR[lv(loadout.speed)]; this.maxHp = HULL_FOR[lv(loadout.armor)];
     this.world = buildWorld(level);
     this.myId = net ? net.selfId : 0;
     this.collected = level.goals.map(() => false);
-    this.me = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, roll: 0, pitch: 0, thr: 0, hp: 100, alive: true, respawn: 0, safe: 0, cd: 0 };
+    this.padsTaken = level.pads.map(() => false);
+    this.me = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, roll: 0, pitch: 0, thr: 0, hp: this.maxHp, alive: true, respawn: 0, safe: 0, cd: 0, ammo: this.maxAmmo };
     this.spawnMe();
     this.camYaw = this.me.yaw; this.camX = this.me.x; this.camZ = this.me.z;
     this.enemies = level.enemies.map((h, i) => ({
       x: h.x, z: h.z, vx: 0, vz: 0, yaw: (i * 2.4) % TAU, roll: 0, pitch: 0, thr: 0,
-      hp: ENEMY_HP, alive: true, respawn: 0, home: h, wx: h.x, wz: h.z, wt: 0, think: Math.random() * 0.3, target: -1, cd: 1 + Math.random(), flash: 0,
+      hp: i % 4 === 3 ? 2 : 1, elite: i % 4 === 3, alert: 0, sees: false, alive: true, respawn: 0, home: h, wx: h.x, wz: h.z, wt: 0, think: Math.random() * 0.3, target: -1, cd: 1 + Math.random(), flash: 0,
       tx: h.x, tz: h.z, tyaw: 0,
     }));
   }
 
   get isHost() { return !this.net || this.net.isHost(); }
   get mask() { let m = 0; this.collected.forEach((c, i) => { if (c) m |= 1 << i; }); return m; }
+  /** Absorbed tiles as a string of 0/1, for syncing. */
+  get padBits() { return this.padsTaken.map((t) => (t ? "1" : "0")).join(""); }
   get goalsLeft() { return this.collected.filter((c) => !c).length; }
 
   private spawnMe() {
@@ -87,7 +112,7 @@ export class Game {
     m.x = s.x + ((this.myId % 3) - 1) * 5; m.z = s.z - Math.floor(this.myId / 3) * 7;
     const fix = resolveCircle(this.world, m.x, m.z, SHIP_R);
     m.x = fix.x; m.z = fix.z;
-    m.vx = m.vz = 0; m.yaw = 0; m.hp = 100; m.alive = true; m.safe = 2.5;
+    m.vx = m.vz = 0; m.yaw = 0; m.hp = this.maxHp; m.ammo = this.maxAmmo; m.alive = true; m.safe = 2.5;
   }
 
   // -------------------------------------------------------------------------
@@ -110,14 +135,14 @@ export class Game {
       const vn = b.vx * res.nx + b.vz * res.nz;
       if (vn < 0) { b.vx -= res.nx * vn * 1.4; b.vz -= res.nz * vn * 1.4; bump = -vn; }
     }
-    b.roll += (clamp(turn * 0.32 + vr * 0.012, -0.5, 0.5) - b.roll) * Math.min(1, dt * 7);
+    b.roll = 0; // no banking in turns: it read as jarring
     b.pitch += (-thrust * 0.07 - b.pitch) * Math.min(1, dt * 6);
     b.thr += (Math.max(0, thrust) - b.thr) * Math.min(1, dt * 8);
     return bump;
   }
 
-  private fire(x: number, z: number, yaw: number, enemy: boolean, mine: boolean) {
-    this.bolts.push({ x, z, yaw, dx: Math.sin(yaw), dz: Math.cos(yaw), speed: enemy ? EBOLT_SPEED : BOLT_SPEED, life: enemy ? EBOLT_LIFE : BOLT_LIFE, enemy, mine });
+  private fire(x: number, z: number, yaw: number, enemy: boolean, mine: boolean, owner = -1) {
+    this.bolts.push({ owner, x, z, yaw, dx: Math.sin(yaw), dz: Math.cos(yaw), speed: enemy ? EBOLT_SPEED : BOLT_SPEED, life: enemy ? EBOLT_LIFE : BOLT_LIFE, enemy, mine });
     const d = Math.hypot(x - this.me.x, z - this.me.z), vol = clamp(1 - d / 150, 0, 1);
     if (vol > 0.02) (enemy ? sfx.enemyShoot : sfx.shoot)(mine ? 1 : vol * 0.7);
     this.fx.burst(x, 1.2, z, enemy ? EBOLT : GREEN, 3, 6);
@@ -137,7 +162,7 @@ export class Game {
   private derezEnemy(e: Enemy) {
     if (!e.alive) return;
     e.alive = false; e.respawn = ENEMY_RESPAWN;
-    this.fx.derez(enemyMesh, this.shipMatrix(e, 0), ENEMY_RED, "explode", e.vx, e.vz);
+    this.fx.derez(e.elite ? eliteMesh : enemyMesh, this.shipMatrix(e, 0), e.elite ? ELITE_GREEN : ENEMY_RED, "explode", e.vx, e.vz);
     this.boom(e.x, e.z, 0.8);
   }
 
@@ -155,6 +180,16 @@ export class Game {
     sfx.derez(1);
     this.net?.sure(["d"]);
     this.onToast("DEREZZED", "#ff5a4a");
+  }
+
+  private takePad(i: number, mine: boolean) {
+    if (i < 0 || i >= this.padsTaken.length || this.padsTaken[i]) return;
+    this.padsTaken[i] = true;
+    const p = this.level.pads[i];
+    this.fx.burst(p.x, 0.5, p.z, HEAL, 40, 16, 0.8);
+    this.fx.ring(p.x, p.z, HEAL, 12, 0.6);
+    this.fx.column(p.x, p.z, HEAL, 0.5, 18, 2.5);
+    if (mine) { sfx.pickup(); this.onToast(`+${PAD_AMMO} AMMO  +${PAD_HULL} HULL`, "#4dff5a"); }
   }
 
   private collect(i: number, t: number, mine: boolean) {
@@ -183,7 +218,7 @@ export class Game {
       this.me.alive = false;
     }
     for (const p of this.remotes.values()) if (p.alive) { this.derezRemote(p, "ascend"); p.alive = false; }
-    for (const e of this.enemies) if (e.alive) { e.alive = false; this.fx.derez(enemyMesh, this.shipMatrix(e, 0), ENEMY_RED, "explode"); }
+    for (const e of this.enemies) if (e.alive) { e.alive = false; this.fx.derez(e.elite ? eliteMesh : enemyMesh, this.shipMatrix(e, 0), e.elite ? ELITE_GREEN : ENEMY_RED, "explode"); }
     this.bolts = [];
   }
 
@@ -210,6 +245,7 @@ export class Game {
         for (let i = 0; i < this.collected.length; i++) if (mask & (1 << i)) this.collect(i, n(m[10]), false);
         if (this.net && from === this.net.hostId() && !this.won && Math.abs(n(m[10]) - this.elapsed) > 0.35) this.elapsed = n(m[10]);
         if (n(m[12]) > 0 && this.won) this.finish = Math.min(this.finish, n(m[12]));
+        if (typeof m[13] === "string") for (let i = 0; i < this.padsTaken.length; i++) if (m[13][i] === "1") this.takePad(i, false);
         break;
       }
       case "e": {
@@ -218,14 +254,15 @@ export class Game {
           const e = this.enemies[i];
           if (!e || !Array.isArray(s)) return;
           e.tx = n(s[0]); e.tz = n(s[1]); e.tyaw = n(s[2]); e.hp = n(s[3]);
-          if (e.hp > 0 && !e.alive && !this.won) { e.alive = true; e.x = e.tx; e.z = e.tz; e.yaw = e.tyaw; this.fx.ring(e.x, e.z, ENEMY_RED, 10, 0.6); }
+          if (e.hp > 0 && !e.alive && !this.won) { e.alive = true; e.x = e.tx; e.z = e.tz; e.yaw = e.tyaw; this.fx.ring(e.x, e.z, e.elite ? ELITE_GREEN : ENEMY_RED, 10, 0.6); }
           else if (e.hp <= 0 && e.alive) this.derezEnemy(e);
         });
         break;
       }
-      case "f": if (m[1] === this.gen && !this.won) this.fire(n(m[2]), n(m[3]), n(m[4]), false, false); break;
+      case "f": if (m[1] === this.gen && !this.won) this.fire(n(m[2]), n(m[3]), n(m[4]), false, false, from); break;
       case "ef": if (m[1] === this.gen && !this.won && !this.isHost) { this.fire(n(m[2]), n(m[3]), n(m[4]), true, false); const e = this.enemies[n(m[5])]; if (e) e.flash = 0.15; } break;
       case "g": if (m[1] === this.gen) this.collect(n(m[2]), n(m[3]), false); break;
+      case "p": if (m[1] === this.gen) this.takePad(n(m[2]), false); break;
       case "d": { const p = this.remotes.get(from); if (p && p.alive) { this.derezRemote(p, "explode"); p.alive = false; } break; }
       case "ek": { const e = this.enemies[n(m[2])]; if (m[1] === this.gen && e) this.derezEnemy(e); break; }
     }
@@ -250,25 +287,29 @@ export class Game {
     this.flash = Math.max(0, this.flash - dt * 2.5);
 
     // --- my craft
-    this.healing = false;
     if (m.alive) {
-      const bump = this.stepBody(m, c.thrust, c.turn, c.strafe, ACCEL, dt);
+      const bump = this.stepBody(m, c.thrust, c.turn, c.strafe, this.accel, dt);
       if (bump > 8) { this.shake = Math.max(this.shake, Math.min(0.6, bump / 60)); sfx.thud(Math.min(1, bump / 30)); this.fx.burst(m.x, 1, m.z, [1, 0.8, 0.5], 6, 10); }
       m.safe = Math.max(0, m.safe - dt);
       m.cd -= dt;
       if (c.fire && m.cd <= 0) {
         m.cd = FIRE_CD;
-        const x = m.x + Math.sin(m.yaw) * 3.4, z = m.z + Math.cos(m.yaw) * 3.4;
-        this.fire(x, z, m.yaw, false, true);
-        this.net?.sure(["f", this.gen, +x.toFixed(2), +z.toFixed(2), +m.yaw.toFixed(3)]);
+        if (m.ammo >= 1) {
+          m.ammo -= 1;
+          const x = m.x + Math.sin(m.yaw) * 3.4, z = m.z + Math.cos(m.yaw) * 3.4;
+          this.fire(x, z, m.yaw, false, true, this.myId);
+          this.net?.sure(["f", this.gen, +x.toFixed(2), +z.toFixed(2), +m.yaw.toFixed(3)]);
+        } else sfx.dry();
       }
-      for (const p of this.level.pads) {
-        if (Math.abs(m.x - p.x) < PAD_HALF && Math.abs(m.z - p.z) < PAD_HALF && m.hp < 100) {
-          m.hp = Math.min(100, m.hp + 30 * dt);
-          this.healing = true;
-          if (Math.random() < dt * 40) this.fx.spark(p.x + (Math.random() - 0.5) * PAD_HALF * 2, 0.1, p.z + (Math.random() - 0.5) * PAD_HALF * 2, 0, 5 + Math.random() * 5, 0, HEAL, 0.9, 0.16);
-          if ((this.padBeep -= dt) <= 0) { this.padBeep = 0.22; sfx.heal(); }
-        }
+      for (let i = 0; i < this.level.pads.length; i++) {
+        const p = this.level.pads[i];
+        // absorbed on touch, but only if it would do some good
+        if (this.padsTaken[i] || Math.abs(m.x - p.x) > PAD_HALF || Math.abs(m.z - p.z) > PAD_HALF) continue;
+        if (m.hp >= this.maxHp && m.ammo >= this.maxAmmo) continue;
+        m.hp = Math.min(this.maxHp, m.hp + PAD_HULL);
+        m.ammo = Math.min(this.maxAmmo, m.ammo + PAD_AMMO);
+        this.net?.sure(["p", this.gen, i]);
+        this.takePad(i, true);
       }
       for (let i = 0; i < this.level.goals.length; i++) {
         const g = this.level.goals[i];
@@ -296,7 +337,6 @@ export class Game {
       const k = Math.min(1, dt * 10);
       const turn = angDiff(p.tyaw, p.yaw);
       p.x += (p.tx - p.x) * k; p.z += (p.tz - p.z) * k; p.yaw += turn * k;
-      p.roll += (clamp(-turn * 2.5, -0.5, 0.5) - p.roll) * Math.min(1, dt * 7);
       p.thr = clamp(Math.hypot(p.vx, p.vz) / 40, 0, 1);
       if (p.alive) this.thrusterTrail(p, [0.5, 1, 1], dt);
     }
@@ -311,10 +351,9 @@ export class Game {
       e.vx = (e.x - ox) / Math.max(dt, 1e-3); e.vz = (e.z - oz) / Math.max(dt, 1e-3);
       const turn = angDiff(e.tyaw, e.yaw);
       e.yaw += turn * k;
-      e.roll += (clamp(-turn * 2.5, -0.5, 0.5) - e.roll) * Math.min(1, dt * 7);
       e.thr = clamp(Math.hypot(e.vx, e.vz) / 25, 0, 1);
     }
-    for (const e of this.enemies) { e.flash = Math.max(0, e.flash - dt); if (e.alive) this.thrusterTrail(e, [1, 0.5, 0.2], dt); }
+    for (const e of this.enemies) { e.flash = Math.max(0, e.flash - dt); if (e.alive) this.thrusterTrail(e, e.elite ? ELITE_GREEN : [1, 0.5, 0.2], dt); }
 
     // --- bolts
     for (const b of this.bolts) {
@@ -344,8 +383,8 @@ export class Game {
             b.life = 0; e.flash = 0.12;
             this.fx.burst(b.x, 1.3, b.z, GREEN, 16, 16);
             if (this.isHost) {
-              e.hp--; e.target = -2; // woken up: look around immediately
-              e.think = 0;
+              e.hp--;
+              if (b.owner >= 0) { e.target = b.owner; e.alert = 12; } // survivors come looking for whoever shot them
               if (e.hp <= 0) { this.derezEnemy(e); this.net?.sure(["ek", this.gen, ei]); }
             }
             break;
@@ -367,7 +406,7 @@ export class Game {
       if ((this.sendS -= dt) <= 0) {
         this.sendS = 1 / 15;
         const r1 = (v: number) => Math.round(v * 10) / 10;
-        this.net.fast(["s", this.gen, r1(m.x), r1(m.z), +m.yaw.toFixed(3), r1(m.vx), r1(m.vz), Math.round(m.hp), m.alive ? 1 : 0, this.mask, +this.elapsed.toFixed(2), this.name, this.won ? this.finish : 0]);
+        this.net.fast(["s", this.gen, r1(m.x), r1(m.z), +m.yaw.toFixed(3), r1(m.vx), r1(m.vz), Math.round(m.hp), m.alive ? 1 : 0, this.mask, +this.elapsed.toFixed(2), this.name, this.won ? this.finish : 0, this.padBits]);
       }
       if (this.isHost && (this.sendE -= dt) <= 0) {
         this.sendE = 0.1;
@@ -382,63 +421,102 @@ export class Game {
     this.fx.spark(b.x - fx * 2.6 - fz * s, 1.05, b.z - fz * 2.6 + fx * s, b.vx - fx * 9 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.5, b.vz - fz * 9 + (Math.random() - 0.5) * 2, col, 0.22 + Math.random() * 0.2, 0.2);
   }
 
+  /**
+   * Enemy brains (host only). They camp near their post; when they see a
+   * player, get shot, or one comes close by road, they hunt: shooting with
+   * lead when there is a line of sight, otherwise following the shortest
+   * route through the maze. They give up when the trail goes cold or they
+   * are too far from home, and path back.
+   */
   private runEnemies(dt: number) {
     const w = this.world, m = this.me;
-    const targets: { id: number; x: number; z: number }[] = [];
-    if (m.alive) targets.push({ id: this.myId, x: m.x, z: m.z });
-    for (const p of this.remotes.values()) if (p.alive) targets.push({ id: p.id, x: p.x, z: p.z });
+    const nav = (this.nav ??= buildNav(w));
+    const targets: { id: number; x: number; z: number; vx: number; vz: number }[] = [];
+    if (m.alive) targets.push({ id: this.myId, x: m.x, z: m.z, vx: m.vx, vz: m.vz });
+    for (const p of this.remotes.values()) if (p.alive) targets.push({ id: p.id, x: p.x, z: p.z, vx: p.vx, vz: p.vz });
+    // route fields toward each player, refreshed a couple of times a second
+    for (const t of targets) {
+      let fd = this.fields.get(t.id);
+      if (!fd) this.fields.set(t.id, (fd = { f: new Uint16Array(nav.n * nav.n), age: 1e9 }));
+      if ((fd.age += dt) > 0.45) { fd.age = Math.random() * 0.1; navField(nav, t.x, t.z, fd.f); }
+    }
 
     this.enemies.forEach((e, ei) => {
       if (!e.alive) {
         if (this.won) return;
         e.respawn -= dt;
         if (e.respawn <= 0 && !targets.some((t) => Math.hypot(t.x - e.home.x, t.z - e.home.z) < 50)) {
-          e.alive = true; e.hp = ENEMY_HP; e.x = e.home.x; e.z = e.home.z; e.vx = e.vz = 0; e.target = -1; e.cd = 1.5;
-          this.fx.ring(e.x, e.z, ENEMY_RED, 10, 0.6);
+          e.alive = true; e.hp = e.elite ? 2 : 1; e.x = e.home.x; e.z = e.home.z; e.vx = e.vz = 0; e.target = -1; e.alert = 0; e.cd = 1.5;
+          this.fx.ring(e.x, e.z, e.elite ? ELITE_GREEN : ENEMY_RED, 10, 0.6);
         }
         return;
       }
-      e.cd -= dt; e.wt -= dt;
+      const homeF = (this.homeF[ei] ??= navField(nav, e.home.x, e.home.z));
+      e.cd -= dt; e.wt -= dt; e.alert -= dt;
       if ((e.think -= dt) <= 0) {
         e.think = 0.25;
-        const sight = e.target === -2 ? ENEMY_SIGHT * 1.8 : ENEMY_SIGHT;
-        let best = -1, bd = sight;
+        // who can I see?
+        let best = -1, bd = ENEMY_SIGHT;
         for (const t of targets) {
           const d = Math.hypot(t.x - e.x, t.z - e.z);
           if (d < bd && clearLine(w, e.x, e.z, t.x, t.z)) { bd = d; best = t.id; }
         }
-        e.target = best;
-        if (best < 0 && (e.wt <= 0 || Math.hypot(e.wx - e.x, e.wz - e.z) < 6)) {
-          for (let i = 0; i < 8; i++) {
-            const a = Math.random() * TAU, d = 15 + Math.random() * 45;
-            const x = e.home.x + Math.sin(a) * d, z = e.home.z + Math.cos(a) * d;
-            if (!blocked(w, x, z, 3)) { e.wx = x; e.wz = z; break; }
+        e.sees = best >= 0;
+        if (best >= 0) { e.target = best; e.alert = e.elite ? 14 : 9; }
+        else if (e.alert <= 0 || !targets.some((t) => t.id === e.target)) {
+          // nobody in sight and no trail: does anyone come close by road?
+          e.target = -1;
+          let near = e.elite ? 34 : 24;
+          for (const t of targets) {
+            const d = navDist(nav, this.fields.get(t.id)!.f, e.x, e.z);
+            if (d < near) { near = d; e.target = t.id; e.alert = 6; }
           }
-          e.wt = 6 + Math.random() * 5;
+        }
+        // too far from the post: give up the chase
+        if (e.target >= 0 && !e.sees && navDist(nav, homeF, e.x, e.z) > (e.elite ? 110 : 80)) { e.target = -1; e.alert = 0; }
+        if (e.target < 0 && (e.wt <= 0 || Math.hypot(e.wx - e.x, e.wz - e.z) < 6)) {
+          for (let i = 0; i < 8; i++) {
+            const a = Math.random() * TAU, d = 10 + Math.random() * 30;
+            const x = e.home.x + Math.sin(a) * d, z = e.home.z + Math.cos(a) * d;
+            if (!blocked(w, x, z, 3) && clearLine(w, e.home.x, e.home.z, x, z)) { e.wx = x; e.wz = z; break; }
+          }
+          e.wt = 5 + Math.random() * 5;
         }
       }
       const t = targets.find((q) => q.id === e.target);
-      let gx = e.wx, gz = e.wz, thrust = 0.55;
-      if (t) {
-        gx = t.x; gz = t.z;
-        const d = Math.hypot(gx - e.x, gz - e.z);
-        thrust = d > 42 ? 0.9 : d < 20 ? -0.7 : 0.15;
+      let gx = e.wx, gz = e.wz, thrust = 0.5, probe = true, aim = false;
+      if (t && e.sees) {
+        // in sight: square up (leading the target) and keep a fighting distance
+        const d = Math.hypot(t.x - e.x, t.z - e.z), lead = (d / EBOLT_SPEED) * (e.elite ? 0.9 : 0.6);
+        gx = t.x + t.vx * lead; gz = t.z + t.vz * lead;
+        thrust = d > 40 ? 0.9 : d < 18 ? -0.7 : 0.15;
+        aim = true;
+      } else if (t) {
+        // out of sight: follow the route
+        const p = navSteer(nav, this.fields.get(t.id)!.f, e.x, e.z);
+        if (p) { gx = p.x; gz = p.z; thrust = 1; probe = false; }
+      } else if (navDist(nav, homeF, e.x, e.z) > 14 && !clearLine(w, e.x, e.z, e.wx, e.wz)) {
+        // strayed: path back to the post
+        const p = navSteer(nav, homeF, e.x, e.z);
+        if (p) { gx = p.x; gz = p.z; thrust = 0.7; probe = false; }
       }
       let want = Math.atan2(gx - e.x, gz - e.z);
       // steer around whatever is straight ahead
       const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
-      if (thrust > 0 && blocked(w, e.x + fx * 9, e.z + fz * 9, 1.8)) {
+      if (probe && thrust > 0 && blocked(w, e.x + fx * 9, e.z + fz * 9, 1.8)) {
         const l = blocked(w, e.x + Math.sin(e.yaw + 0.9) * 9, e.z + Math.cos(e.yaw + 0.9) * 9, 1.8);
         want = e.yaw + (l ? -1.3 : 1.3);
         thrust = Math.min(thrust, 0.4);
         if (!t) e.wt -= dt * 3;
       }
       const diff = angDiff(want, e.yaw);
-      const turn = clamp(-diff * 3, -1, 1);
-      this.stepBody(e, thrust, turn * 0.85, 0, 30, dt);
-      if (t && e.cd <= 0 && Math.abs(diff) < 0.14) {
-        e.cd = 1.1 + Math.random() * 0.9;
-        const yaw = e.yaw + (Math.random() - 0.5) * 0.09;
+      const turn = clamp(-diff * 3.5, -1, 1);
+      // slow down for sharp corners so they do not slide into walls
+      if (!aim && Math.abs(diff) > 0.9) thrust = Math.min(thrust, 0.25);
+      this.stepBody(e, thrust, turn, 0, e.elite ? 40 : 34, dt);
+      if (aim && e.cd <= 0 && Math.abs(diff) < 0.14) {
+        e.cd = e.elite ? 0.8 + Math.random() * 0.6 : 1.1 + Math.random() * 0.9;
+        const yaw = e.yaw + (Math.random() - 0.5) * (e.elite ? 0.05 : 0.09);
         const x = e.x + Math.sin(e.yaw) * 3.4, z = e.z + Math.cos(e.yaw) * 3.4;
         this.fire(x, z, yaw, true, false);
         e.flash = 0.15;
@@ -461,25 +539,36 @@ export class Game {
     const jx = (Math.random() - 0.5) * sh * 1.2, jy = (Math.random() - 0.5) * sh * 0.9;
     const back = m.alive ? 9.5 : this.won ? 30 : 17, up = m.alive ? 4.3 : this.won ? 13 : 8;
     this.camBack += (back - this.camBack) * 0.05; this.camUp += (up - this.camUp) * 0.05;
+    // never let a building get between the camera and the craft: find how far
+    // back the view is clear, snap in when blocked, ease back out when free
+    let clear = this.camBack;
+    for (let d = 1; d <= this.camBack; d += 0.5) {
+      if (blocked(this.world, this.camX - fx * d, this.camZ - fz * d, 1.0, true)) { clear = Math.max(0.6, d - 0.9); break; }
+    }
+    this.camDist += (clear - this.camDist) * (clear < this.camDist ? 0.5 : 0.08);
+    // when squeezed, rise a little and look down at the craft instead of far ahead
+    const cd = this.camDist, k = clamp(cd / 9.5, 0, 1), lift = (1 - clamp(cd / 6, 0, 1)) * 1.3, ahead = 1 + 9 * k;
     return {
-      eye: [this.camX - fx * this.camBack - fz * jx, this.camUp + jy, this.camZ - fz * this.camBack + fx * jx],
-      target: [this.camX + fx * 10, 1.9 + jy * 0.5, this.camZ + fz * 10],
+      eye: [this.camX - fx * cd - fz * jx, this.camUp + lift + jy, this.camZ - fz * cd + fx * jx],
+      target: [this.camX + fx * ahead, 1 + 0.9 * k + jy * 0.5, this.camZ + fz * ahead],
       up: [0, 1, 0], fov, fogScale: 1,
     };
   }
   private camBack = 9.5; private camUp = 4.3;
 
   draw(r: Renderer) {
-    if (this.staticDirty) { r.setStatic(buildStatic(this.world)); this.staticDirty = false; }
+    if (this.staticDirty) { r.setStatic(buildStatic(this.world, false)); this.staticDirty = false; }
     const t = this.t;
     r.begin();
     r.setCamera(this.camera(r.width / r.height));
     drawFloaters(r, this.world, t);
     this.level.goals.forEach((g, i) => drawGoal(r, g.x, g.z, t, this.collected[i], i * 1.7));
-    for (const p of this.level.pads) {
+    this.level.pads.forEach((p, i) => {
+      if (this.padsTaken[i]) return;
       const a = 0.1 + 0.07 * Math.sin(t * 3 + p.x), s = PAD_HALF;
+      r.mesh(padMesh, model(p.x, 0, p.z));
       r.addQuad([p.x - s, 0.09, p.z - s], [p.x + s, 0.09, p.z - s], [p.x + s, 0.09, p.z + s], [p.x - s, 0.09, p.z + s], HEAL, a);
-    }
+    });
 
     const ship = (b: Body, mesh: Mesh, col: Vec3, phase: number, glow: number) => {
       r.mesh(mesh, this.shipMatrix(b, phase), 1, glow);
@@ -491,9 +580,9 @@ export class Game {
       }
     };
     const m = this.me;
-    if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, this.healing ? 0.5 : 0);
+    if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, 0);
     for (const p of this.remotes.values()) if (p.alive) ship(p, teal[p.id % teal.length], TEALS[p.id % TEALS.length], p.id, 0);
-    for (const e of this.enemies) if (e.alive) ship(e, enemyMesh, ENEMY_RED, e.home.x, e.flash > 0 ? 1.2 : 0);
+    for (const e of this.enemies) if (e.alive) ship(e, e.elite ? eliteMesh : enemyMesh, e.elite ? ELITE_GREEN : ENEMY_RED, e.home.x, e.flash > 0 ? 1.2 : 0);
 
     for (const b of this.bolts) {
       r.mesh(b.enemy ? redBolt : greenBolt, model(b.x, 1.3, b.z, b.yaw, 0, t * 9 + b.x), 1.6);

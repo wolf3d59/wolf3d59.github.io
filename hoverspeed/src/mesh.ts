@@ -148,14 +148,14 @@ export const ENEMY_RED: Vec3 = [1.0, 0.16, 0.12];
  * triangles; flat roof; a trapezoid sloping/tapering down to a low thruster
  * panel; a trapezoid rising from the floor to meet it; side panels to match.
  */
-export function shipMesh(body: Vec3): Mesh {
-  const W = 1.15, NW = 0.6, H = 0.95, RW = 0.78, RT = 0.74, RB = 0.3;
+export function shipMesh(body: Vec3, outline?: Vec3): Mesh {
+  const W = 1.265, NW = 0.66, H = 0.95, RW = 0.86, RT = 0.74, RB = 0.3; // 10% wider than v1, same height
   const ZN = 2.7, ZF = 0.7, ZR = -1.0, ZB = -2.5;
   const m = new Mesh();
   m.center = [0, 0.45, 0];
   const dark: Vec3 = [body[0] * 0.35, body[1] * 0.35, body[2] * 0.35];
   const mid: Vec3 = [body[0] * 0.75, body[1] * 0.75, body[2] * 0.75];
-  const lc = brighten(body);
+  const lc = outline ?? brighten(body);
   // floor: nose trapezoid + rectangle
   m.poly([[-NW, 0, ZN], [NW, 0, ZN], [W, 0, ZF], [-W, 0, ZF]], dark, 0, true, lc);
   m.poly([[-W, 0, ZF], [W, 0, ZF], [W, 0, ZR], [-W, 0, ZR]], dark, 0, true, lc);
@@ -189,7 +189,8 @@ export function shipMesh(body: Vec3): Mesh {
     const x0 = s * 0.08, x1 = s * (RW - 0.06);
     m.poly([[x0, RB + 0.12, ZB - 0.02], [x1, RB + 0.12, ZB - 0.02], [x1, RT - 0.12, ZB - 0.02], [x0, RT - 0.12, ZB - 0.02]], hot, 1, true, hot);
   }
-  for (let i = 0; i < m.lin.length; i += LIN_STRIDE) m.lin[i + 9] = 0;
+  // an explicit outline colour glows in solid mode too
+  for (let i = 0; i < m.lin.length; i += LIN_STRIDE) m.lin[i + 9] = outline ? 1 : 0;
   return m;
 }
 
@@ -203,8 +204,9 @@ export function boltMesh(col: Vec3, r = 0.62): Mesh {
 // ---------------------------------------------------------------------------
 
 export type Collider =
-  | { t: "c"; x: number; z: number; r: number }
-  | { t: "b"; x: number; z: number; hw: number; hd: number; rot: number };
+  | { t: "c"; x: number; z: number; r: number; low?: boolean }
+  | { t: "b"; x: number; z: number; hw: number; hd: number; rot: number; low?: boolean };
+// "low" colliders are short enough for the chase camera to see over.
 
 // An abstract art-deco city: dark stepped masses, neon edges, bands of light.
 export const OBSTACLE_KINDS = [
@@ -325,7 +327,7 @@ export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacl
       const L = 11.6, h = R(3.2, 4.6);
       m.box(0, 0, 0, L, h, 1, body, 0, 0, edge);
       m.box(0, h, 0, L, 0.28, 1.06, neon, 1, 0, neon);
-      col.push({ t: "b", x: 0, z: 0, hw: L / 2, hd: 0.5, rot: 0 });
+      col.push({ t: "b", x: 0, z: 0, hw: L / 2, hd: 0.5, rot: 0, low: true });
       radius = L / 2;
       break;
     }
@@ -341,7 +343,7 @@ export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacl
         const a = (k / 8) * TAU;
         m.line([Math.sin(a) * 4.3, 0.95, Math.cos(a) * 4.3], [Math.sin(a + TAU / 8) * 4.3, 0.95, Math.cos(a + TAU / 8) * 4.3], neon, 1);
       }
-      col.push({ t: "c", x: 0, z: 0, r: 4.2 });
+      col.push({ t: "c", x: 0, z: 0, r: 4.2, low: true });
       radius = 4.6;
       break;
     }
@@ -349,7 +351,7 @@ export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacl
       const h = R(4, 7);
       m.prism(4, 0, 0, 0.9, 0.6, 0, h, body, 0, Math.PI / 4, edge);
       m.prism(4, 0, 0, 0.6, 0, h, h + 1.6, neon, 1, Math.PI / 4, neon);
-      col.push({ t: "c", x: 0, z: 0, r: 0.9 });
+      col.push({ t: "c", x: 0, z: 0, r: 0.9, low: true });
       radius = 1.2;
       break;
     }

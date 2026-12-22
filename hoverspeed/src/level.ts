@@ -167,7 +167,7 @@ export function generateLevel(seed: number): Level {
     return out;
   };
   scatter(goals, 8, 6, 90, 95);
-  const pads = scatter([], 10, 6.5, 45, 80);
+  const pads = scatter([], 14, 6.5, 45, 70);
   // enemies camp in the plazas first, then wherever there is room
   const enemies: Pt[] = [];
   for (const c of open.sort(() => r() - 0.5)) {
@@ -247,8 +247,8 @@ export function buildWorld(level: Level): World {
     for (const col of b.colliders) {
       const x = spec.x + (col.x * c + col.z * s) * spec.s;
       const z = spec.z + (-col.x * s + col.z * c) * spec.s;
-      if (col.t === "c") colliders.push({ t: "c", x, z, r: col.r * spec.s });
-      else colliders.push({ t: "b", x, z, hw: col.hw * spec.s, hd: col.hd * spec.s, rot: col.rot + spec.r });
+      if (col.t === "c") colliders.push({ t: "c", x, z, r: col.r * spec.s, low: col.low });
+      else colliders.push({ t: "b", x, z, hw: col.hw * spec.s, hd: col.hd * spec.s, rot: col.rot + spec.r, low: col.low });
     }
   }
   return { level, obstacles, colliders };
@@ -301,20 +301,22 @@ export function resolveCircle(w: World, x: number, z: number, rad: number): { x:
   return { x, z, nx, nz, hit };
 }
 
-/** Is the point (with a small radius) inside any collider or outside the arena? */
-export function blocked(w: World, x: number, z: number, rad = 0.4): boolean {
+function touches(c: Collider, x: number, z: number, rad: number): boolean {
+  if (c.t === "c") return Math.hypot(x - c.x, z - c.z) < c.r + rad;
+  const dx = x - c.x, dz = z - c.z;
+  if (Math.abs(dx) > c.hw + c.hd + rad || Math.abs(dz) > c.hw + c.hd + rad) return false;
+  const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
+  const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+  return Math.abs(lx) < c.hw + rad && Math.abs(lz) < c.hd + rad;
+}
+
+/**
+ * Is the point (with a small radius) inside any collider or outside the
+ * arena? With tallOnly, things the camera can see over do not count.
+ */
+export function blocked(w: World, x: number, z: number, rad = 0.4, tallOnly = false): boolean {
   if (Math.abs(x) > w.level.half || Math.abs(z) > w.level.half) return true;
-  for (const c of w.colliders) {
-    if (c.t === "c") {
-      if (Math.hypot(x - c.x, z - c.z) < c.r + rad) return true;
-    } else {
-      const dx = x - c.x, dz = z - c.z;
-      if (Math.abs(dx) > c.hw + c.hd + rad || Math.abs(dz) > c.hw + c.hd + rad) continue;
-      const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
-      const lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
-      if (Math.abs(lx) < c.hw + rad && Math.abs(lz) < c.hd + rad) return true;
-    }
-  }
+  for (const c of w.colliders) if (!(tallOnly && c.low) && touches(c, x, z, rad)) return true;
   return false;
 }
 
@@ -326,4 +328,99 @@ export function clearLine(w: World, x0: number, z0: number, x1: number, z1: numb
     if (blocked(w, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.2)) return false;
   }
   return true;
+}
+
+// ---------------------------------------------------------------------------
+// Navigation grid: lets the enemies find their way through the maze
+// ---------------------------------------------------------------------------
+
+export interface Nav { n: number; cell: number; half: number; free: Uint8Array }
+export const NAV_FAR = 65535;
+
+/** Grid of cells a craft can occupy (colliders rasterised with clearance). */
+export function buildNav(w: World, cell = 3, rad = 2.0): Nav {
+  const half = w.level.half, n = Math.ceil((2 * half) / cell), free = new Uint8Array(n * n).fill(1);
+  const at = (i: number) => -half + (i + 0.5) * cell;
+  for (const c of w.colliders) {
+    const ext = (c.t === "c" ? c.r : Math.hypot(c.hw, c.hd)) + rad;
+    const i0 = Math.max(0, Math.floor((c.x - ext + half) / cell)), i1 = Math.min(n - 1, Math.floor((c.x + ext + half) / cell));
+    const j0 = Math.max(0, Math.floor((c.z - ext + half) / cell)), j1 = Math.min(n - 1, Math.floor((c.z + ext + half) / cell));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (free[i * n + j] && touches(c, at(i), at(j), rad)) free[i * n + j] = 0;
+  }
+  return { n, cell, half, free };
+}
+
+const navI = (nav: Nav, v: number) => Math.max(0, Math.min(nav.n - 1, Math.floor((v + nav.half) / nav.cell)));
+const navPos = (nav: Nav, i: number) => -nav.half + (i + 0.5) * nav.cell;
+
+/** Index of the free cell at (x, z), or the nearest free one within two rings; -1 if none. */
+export function navCell(nav: Nav, x: number, z: number): number {
+  const ci = navI(nav, x), cj = navI(nav, z), n = nav.n;
+  if (nav.free[ci * n + cj]) return ci * n + cj;
+  let best = -1, bd = 1e9;
+  for (let i = Math.max(0, ci - 2); i <= Math.min(n - 1, ci + 2); i++) for (let j = Math.max(0, cj - 2); j <= Math.min(n - 1, cj + 2); j++) {
+    if (!nav.free[i * n + j]) continue;
+    const d = Math.hypot(navPos(nav, i) - x, navPos(nav, j) - z);
+    if (d < bd) { bd = d; best = i * n + j; }
+  }
+  return best;
+}
+
+/** Travel distance (in cells) from every cell to (x, z). */
+export function navField(nav: Nav, x: number, z: number, out?: Uint16Array): Uint16Array {
+  const n = nav.n, f = out ?? new Uint16Array(n * n);
+  f.fill(NAV_FAR);
+  const start = navCell(nav, x, z);
+  if (start < 0) return f;
+  const q = new Int32Array(n * n);
+  let head = 0, tail = 0;
+  q[tail++] = start; f[start] = 0;
+  while (head < tail) {
+    const c = q[head++], d = f[c] + 1, i = (c / n) | 0, j = c - i * n;
+    if (i > 0 && nav.free[c - n] && f[c - n] === NAV_FAR) { f[c - n] = d; q[tail++] = c - n; }
+    if (i < n - 1 && nav.free[c + n] && f[c + n] === NAV_FAR) { f[c + n] = d; q[tail++] = c + n; }
+    if (j > 0 && nav.free[c - 1] && f[c - 1] === NAV_FAR) { f[c - 1] = d; q[tail++] = c - 1; }
+    if (j < n - 1 && nav.free[c + 1] && f[c + 1] === NAV_FAR) { f[c + 1] = d; q[tail++] = c + 1; }
+  }
+  return f;
+}
+
+/** Distance (cells) from (x, z) to the field's origin; NAV_FAR when unreachable. */
+export function navDist(nav: Nav, f: Uint16Array, x: number, z: number): number {
+  const c = navCell(nav, x, z);
+  return c < 0 ? NAV_FAR : f[c];
+}
+
+function navLine(nav: Nav, x0: number, z0: number, x1: number, z1: number): boolean {
+  const d = Math.hypot(x1 - x0, z1 - z0), k = Math.max(1, Math.ceil(d / (nav.cell * 0.5)));
+  for (let s = 1; s < k; s++) {
+    const t = s / k;
+    if (!nav.free[navI(nav, x0 + (x1 - x0) * t) * nav.n + navI(nav, z0 + (z1 - z0) * t)]) return false;
+  }
+  return true;
+}
+
+/**
+ * Where to steer from (x, z) to follow the field downhill: the farthest
+ * point along the path that can still be reached in a straight line.
+ */
+export function navSteer(nav: Nav, f: Uint16Array, x: number, z: number): Pt | null {
+  let c = navCell(nav, x, z);
+  if (c < 0 || f[c] === NAV_FAR) return null;
+  const n = nav.n;
+  let best: Pt | null = null;
+  for (let step = 0; step < 9 && f[c] > 0; step++) {
+    let nx = c, nd = f[c];
+    const i = (c / n) | 0, j = c - i * n;
+    if (i > 0 && f[c - n] < nd) { nd = f[c - n]; nx = c - n; }
+    if (i < n - 1 && f[c + n] < nd) { nd = f[c + n]; nx = c + n; }
+    if (j > 0 && f[c - 1] < nd) { nd = f[c - 1]; nx = c - 1; }
+    if (j < n - 1 && f[c + 1] < nd) { nd = f[c + 1]; nx = c + 1; }
+    if (nx === c) break;
+    c = nx;
+    const p = { x: navPos(nav, (c / n) | 0), z: navPos(nav, c % n) };
+    if (step > 0 && !navLine(nav, x, z, p.x, p.z)) break;
+    best = p;
+  }
+  return best;
 }

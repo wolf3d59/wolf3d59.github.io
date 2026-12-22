@@ -45,6 +45,15 @@
   .chk.show { display:flex; }
   .chk input { width:18px; height:18px; accent-color:var(--teal); }
 
+  #loadout { display:grid; gap:5px; margin-bottom:14px; }
+  #loadout .lr { display:grid; grid-template-columns:4.2em 2.2em 1fr 2.2em 7.5em; gap:6px; align-items:center; font-size:.72rem; letter-spacing:.1em; }
+  #loadout button { padding:.25em 0; font-size:.9rem; letter-spacing:0; }
+  #loadout button:disabled { opacity:.25; cursor:default; box-shadow:none; }
+  #loadout .pips { display:flex; gap:4px; }
+  #loadout .pips i { flex:1; height:9px; border:1px solid var(--teal); opacity:.45; }
+  #loadout .pips i.on { background:var(--teal); box-shadow:0 0 8px var(--teal); opacity:1; }
+  #loadout .val { color:#9cc; text-align:right; font-size:.66rem; white-space:nowrap; }
+
   /* ---------- hud ---------- */
   #hud { pointer-events:none; }
   #hud > * { position:absolute; }
@@ -52,7 +61,11 @@
   #hp .bar { height:12px; border:1px solid var(--teal); background:rgba(0,0,0,.5); transform:skewX(-18deg); overflow:hidden; }
   #hp .fill { height:100%; width:100%; background:linear-gradient(90deg,var(--pink),var(--teal) 55%); transition:width .12s; box-shadow:0 0 10px var(--teal); }
   #hp .txt { font-size:.62rem; letter-spacing:.2em; color:var(--teal); margin-top:4px; }
-  #radar { left:max(12px,env(safe-area-inset-left)); top:calc(max(12px,env(safe-area-inset-top)) + 40px); width:104px; height:104px; opacity:.9; }
+  #hp .bar.ammo { height:7px; margin-top:7px; border-color:#4dff5a; width:70%; }
+  #hp .bar.ammo .fill { background:#4dff5a; box-shadow:0 0 8px #4dff5a; }
+  #ammo-txt { color:#4dff5a !important; }
+  #ammo-txt.dry { color:#ff5a4a !important; }
+  #radar { left:max(12px,env(safe-area-inset-left)); top:calc(max(12px,env(safe-area-inset-top)) + 72px); width:104px; height:104px; opacity:.9; }
   #top { left:50%; top:max(10px,env(safe-area-inset-top)); transform:translateX(-50%); text-align:center; }
   #timer { font-size:clamp(1.3rem,5vw,1.9rem); font-weight:700; letter-spacing:.08em; text-shadow:0 0 12px rgba(255,138,60,.9); color:#fff3d0; font-variant-numeric:tabular-nums; }
   #pips { display:flex; gap:5px; justify-content:center; margin-top:4px; }
@@ -114,6 +127,8 @@
       <button id="dice" class="ghost" title="Random seed" aria-label="Random seed">RND</button>
     </div>
     <label class="chk" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
+    <label id="load-label">Loadout</label>
+    <div id="loadout"></div>
     <div class="stack">
       <button id="solo" class="hot">▶ Play solo</button>
     </div>
@@ -134,7 +149,7 @@
 <div id="hud" class="screen">
   <div id="stickzone"></div>
   <div id="labels"></div>
-  <div id="hp"><div class="bar"><div class="fill" id="hp-fill"></div></div><div class="txt" id="hp-txt">HULL 100</div></div>
+  <div id="hp"><div class="bar"><div class="fill" id="hp-fill"></div></div><div class="txt" id="hp-txt">HULL 100</div><div class="bar ammo"><div class="fill" id="ammo-fill"></div></div><div class="txt" id="ammo-txt">AMMO</div></div>
   <canvas id="radar" width="208" height="208"></canvas>
   <div id="top"><div id="timer">0:00.0</div><div id="pips"></div></div>
   <div id="btns">

@@ -49,6 +49,8 @@ export const sfx = {
   },
   goal: () => { [523, 659, 784, 1047].forEach((f, i) => tone("triangle", f, f, 0.22, 0.3, i * 0.08)); },
   win: () => { [392, 523, 659, 784, 1047, 1319].forEach((f, i) => { tone("triangle", f, f, 0.6, 0.28, i * 0.13); tone("sine", f / 2, f / 2, 0.6, 0.2, i * 0.13); }); },
+  pickup: () => { tone("sine", 500, 1000, 0.18, 0.25); tone("triangle", 750, 1500, 0.18, 0.15, 0.06); },
+  dry: () => tone("square", 150, 110, 0.05, 0.12),
   heal: () => tone("sine", 500, 900, 0.15, 0.08),
   respawn: () => tone("triangle", 200, 800, 0.35, 0.25),
 };
