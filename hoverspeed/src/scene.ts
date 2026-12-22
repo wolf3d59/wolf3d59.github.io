@@ -49,6 +49,29 @@ const tileMeshes = (() => {
   return { acid, mud, push, gate };
 })();
 
+/** The film of light inside a hexagonal hoop that faces (fx, fz). */
+function hoopFill(r: Renderer, x: number, z: number, fx: number, fz: number, rad: number, y: number, col: Vec3, a: number) {
+  const at = (k: number): Vec3 => { const s = Math.sin((k / 6) * TAU) * rad; return [x + fz * s, y + Math.cos((k / 6) * TAU) * rad, z - fx * s]; };
+  for (let i = 0; i < 6; i++) r.addTri([x, y, z], at(i), at(i + 1), col, a);
+}
+
+const PORTAL: Vec3 = [0.75, 0.3, 1.0];
+/**
+ * The way from the city to the classic arenas: two hoops turning through one
+ * another under a violet beam. charge (0..1) is how far it has opened for you.
+ */
+export function drawPortal(r: Renderer, x: number, z: number, t: number, charge: number) {
+  const spin = t * (0.7 + charge * 6);
+  for (const [a, s, col] of [[spin, 1.25, GATE], [-spin * 0.8 + 1, 1.0, PORTAL]] as const) {
+    r.mesh(tileMeshes.gate, model(x, 0.1, z, a, 0, 0, s), 1 + charge);
+    hoopFill(r, x, z, Math.sin(a), Math.cos(a), 2.9 * s, 0.1 + 3.1 * s, col, 0.1 + charge * 0.25);
+  }
+  r.glow(x, 3.6, z, 5 + charge * 5, PORTAL, 0.35 + charge * 0.6);
+  const w = 0.5 + charge * 2, h = 200;
+  r.addQuad([x - w, 0, z], [x + w, 0, z], [x + w, h, z], [x - w, h, z], PORTAL, 0.4);
+  r.addQuad([x, 0, z - w], [x, 0, z + w], [x, h, z + w], [x, h, z - w], PORTAL, 0.4);
+}
+
 /** The moving parts of the arena floor. */
 export function drawTiles(r: Renderer, tiles: Tile[], t: number) {
   for (const q of tiles) {
@@ -61,9 +84,8 @@ export function drawTiles(r: Renderer, tiles: Tile[], t: number) {
         r.line(P(d - 1.4, 2), P(d, 0), PUSH, a); r.line(P(d - 1.4, -2), P(d, 0), PUSH, a);
       }
     } else if (q.k === "gate") {
-      const a = 0.16 + 0.07 * Math.sin(t * 4 + q.x), s = 2.6;
-      r.addQuad([q.x - fz * s, 0.3, q.z + fx * s], [q.x + fz * s, 0.3, q.z - fx * s], [q.x + fz * s, 5.7, q.z - fx * s], [q.x - fz * s, 5.7, q.z + fx * s], GATE, a);
-      r.sprite(q.x, 3.1, q.z, 1.2 + 0.3 * Math.sin(t * 6), GATE, 0.14);
+      hoopFill(r, q.x, q.z, fx, fz, 2.9, 3.1, GATE, 0.16 + 0.07 * Math.sin(t * 4 + q.x));
+      r.glow(q.x, 3.1, q.z, 2.4 + 0.3 * Math.sin(t * 6), GATE, 0.2);
     } else if (q.k === "acid" && Math.random() < 0.25) {
       const x = q.x + (Math.random() - 0.5) * 6, z = q.z + (Math.random() - 0.5) * 6;
       r.sprite(x, 0.3, z, 0.18, ACID, 0.7);
@@ -166,5 +188,5 @@ export function drawGoal(r: Renderer, x: number, z: number, t: number, collected
   const w = 0.6 + Math.sin(t * 5 + phase) * 0.12, h = 240, a = 0.55;
   r.addQuad([x - w, 0, z], [x + w, 0, z], [x + w, h, z], [x - w, h, z], GOLD, a);
   r.addQuad([x, 0, z - w], [x, 0, z + w], [x, h, z + w], [x, h, z - w], GOLD, a);
-  r.sprite(x, bob, z, 2.6, GOLD, 0.25);
+  r.glow(x, bob, z, 3.4, GOLD, 0.35);
 }

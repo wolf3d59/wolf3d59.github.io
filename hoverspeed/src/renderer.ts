@@ -422,7 +422,26 @@ export class Renderer {
     this.addTri(a, b, c, col, alpha);
     this.addTri(a, c, d, col, alpha);
   }
-  /** Camera-facing glow square. */
+  /** Camera-facing round glow, brightest in the middle and fading to nothing at the rim. */
+  glow(x: number, y: number, z: number, size: number, col: Vec3, alpha: number) {
+    const N = 16, r = this.camRight, u = this.camUp, d = this.dAdd;
+    d.need(N * 9 * AV);
+    const o = d.data;
+    const put = (a: number, k: number, al: number) => {
+      const c = Math.cos(a) * size * k, s = Math.sin(a) * size * k, n = d.n;
+      o[n] = x + r[0] * c + u[0] * s; o[n + 1] = y + r[1] * c + u[1] * s; o[n + 2] = z + r[2] * c + u[2] * s;
+      o[n + 3] = col[0]; o[n + 4] = col[1]; o[n + 5] = col[2]; o[n + 6] = al;
+      d.n += AV;
+    };
+    const mid = alpha * 0.3; // two rings, so it falls off softly rather than as a cone
+    for (let i = 0; i < N; i++) {
+      const a = (i / N) * Math.PI * 2, b = ((i + 1) / N) * Math.PI * 2;
+      put(0, 0, alpha); put(a, 0.5, mid); put(b, 0.5, mid);
+      put(a, 0.5, mid); put(a, 1, 0); put(b, 1, 0);
+      put(a, 0.5, mid); put(b, 1, 0); put(b, 0.5, mid);
+    }
+  }
+  /** Camera-facing glow square: the sparks. */
   sprite(x: number, y: number, z: number, size: number, col: Vec3, alpha: number) {
     const r = this.camRight, u = this.camUp;
     const rx = r[0] * size, ry = r[1] * size, rz = r[2] * size, ux = u[0] * size, uy = u[1] * size, uz = u[2] * size;

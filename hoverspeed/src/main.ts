@@ -51,10 +51,12 @@ const params = new URLSearchParams(location.search);
 nameIn.value = store.get("hoverspeed.name") || "PILOT-" + Math.floor(100 + Math.random() * 900);
 codeIn.value = (params.get("room") || "").toUpperCase();
 
+/** Edited levels have no portal: the editor cannot show or move one. */
+const noPortal = (l: Level): Level => { delete l.portal; return l; };
 function customLevel(): Level | null {
   const raw = store.get(CUSTOM_KEY);
   if (!raw) return null;
-  try { return validateLevel(JSON.parse(raw)); } catch { return null; }
+  try { return noPortal(validateLevel(JSON.parse(raw))); } catch { return null; }
 }
 function refreshCustom() { $("custom-row").classList.toggle("show", !!customLevel()); if (!customLevel()) customIn.checked = false; }
 refreshCustom();
@@ -134,10 +136,10 @@ function renderVehicles() {
   }
 }
 
-// ---- which game: the classic arenas (the default), or hyperspeed in the city.
-// A link with only a seed predates the choice and means a city sector.
+// ---- which game: hyperspeed in the city (the default), or straight to the classic
+// arenas. A link with only a seed predates the choice and means a city sector.
 const asked = params.get("mode") || (params.get("seed") ? "hyperspeed" : store.get("hoverspeed.mode"));
-let classic = asked !== "hyperspeed";
+let classic = asked === "classic";
 function setClassic(on: boolean) {
   classic = on;
   $("m-hyper").setAttribute("aria-pressed", String(!on)); $("m-classic").setAttribute("aria-pressed", String(on));
@@ -178,7 +180,13 @@ function show(m: Mode) {
 // starting / leaving games
 // ---------------------------------------------------------------------------
 
+/** The city sector left behind through its portal, to come back to as it was. */
+let away: { level: Level; elapsed: number; mask: number; pads: string; sky: number } | null = null;
+
 function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", sky = 0) {
+  if (level.classic && game?.level.portal && !game.won) away = { level: game.level, elapsed: game.elapsed, mask: game.mask, pads: game.padBits, sky: game.sky0 };
+  const back = !level.classic && !!away && away.level.seed === level.seed && elapsed > 0;
+  if (!level.classic) away = null;
   game = new Game(level, net, pilot(), gen, loadout, vehicle());
   game.elapsed = elapsed;
   game.sky0 = sky;
@@ -189,6 +197,9 @@ function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", 
   $("w-next").textContent = level.classic ? "Next level ▶\uFE0E" : "Next sector ▶\uFE0E";
   $("p-restart").textContent = level.classic ? "Restart level" : "Restart sector";
   game.onToast = toast;
+  game.onPortal = () => switchLevel(classicLevel(parseInt(store.get("hoverspeed.level") || "1", 10) || 1));
+  if (back) game.startAtPortal();
+  for (const id of ["w-city", "p-city"]) $(id).style.display = away ? "" : "none";
   const pips = $("pips");
   pips.innerHTML = "";
   hudHp = hudAmmo = hudEnergy = -1;
@@ -200,7 +211,7 @@ function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", 
 
 function leave() {
   net?.close();
-  net = null; game = null;
+  net = null; game = null; away = null;
   clearInterval(helloTimer);
   if (fromEditor) { fromEditor = false; openEditor(); } else show("menu");
 }
@@ -210,6 +221,14 @@ function switchLevel(level: Level, sky = game ? nextSection(game.skyPhase) : 0) 
   const gen = (game?.gen ?? 0) + 1;
   startGame(level, gen, 0, 0, "", sky);
   net?.sure(["lvl", gen, level, 0, 0, "", sky]);
+}
+
+/** Back through the portal, for everyone, with the goals already found still found. */
+function returnToCity() {
+  if (!away) return;
+  const a = away, gen = (game?.gen ?? 0) + 1;
+  startGame(a.level, gen, a.elapsed, a.mask, a.pads, a.sky);
+  net?.sure(["lvl", gen, a.level, a.elapsed, a.mask, a.pads, a.sky]);
 }
 
 async function joinRoom() {
@@ -278,7 +297,7 @@ function openEditor() {
   editor = new Editor(renderer, customLevel() ?? generateLevel(seedValue()), (l) => {
     fromEditor = true;
     editor?.destroy(); editor = null;
-    startGame(l, 1);
+    startGame(noPortal(l), 1);
   }, () => { editor?.destroy(); editor = null; show("menu"); });
   show("editor");
 }
@@ -327,6 +346,7 @@ function drawRadar(g: Game) {
   for (const t of g.level.tiles ?? []) if (t.k === "gate") {
     dot(t.x, t.z, "#19f2ff", 6, "sq", false); dot(t.x, t.z, "#04121a", 3, "sq", false);
   } else if (t.k === "acid") dot(t.x, t.z, "rgba(130,255,20,.45)", 3, "sq", false);
+  if (g.level.portal) { dot(g.level.portal.x, g.level.portal.z, "#c060ff", 7, "di", true); dot(g.level.portal.x, g.level.portal.z, "#12041c", 3.5, "di", true); }
   g.pads.forEach((p, i) => { if (!g.padsTaken[i]) dot(p.x, p.z, "#2dff66", 4, "sq", false); });
   g.level.goals.forEach((p, i) => { if (!g.collected[i]) dot(p.x, p.z, "#ffd040", 5, "di", true); });
   for (const e of g.enemies) if (e.alive) dot(e.x, e.z, e.elite ? (g.classic ? "#ff9a20" : "#5dff7a") : "#ff4030", e.elite ? 5 : 4, "tri", false);
@@ -432,6 +452,7 @@ $("p-invite").onclick = () => {
 $("w-next").onclick = () => switchLevel(nextLevel());
 $("w-again").onclick = () => { if (game) switchLevel(game.level); };
 $("w-quit").onclick = leave;
+$("w-city").onclick = $("p-city").onclick = returnToCity;
 
 holdButton($("jump"), "jump"); holdButton($("hyper"), "hyper");
 initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {

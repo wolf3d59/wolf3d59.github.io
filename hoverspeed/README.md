@@ -42,8 +42,12 @@ TypeScript sources are served next to it: the source map points at
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
-There are two modes, chosen at the top of the menu: **Classic** (the default)
-and **Hyperspeed**, the fast one in the city.
+There are two modes: **Hyperspeed** (the default), the fast one in the city, and
+**Classic**. Get to Classic from the top of the menu, or through the portal: each
+generated sector has one, two turning hoops under a violet beam and a hollow violet
+diamond on the radar. Stay in it for a second and the whole room goes to the
+classic level you had got to. "Back to the city" (pause menu, or after a level)
+returns you to the portal with the sector as you left it. It is optional.
 
 ## Hyperspeed mode
 
@@ -72,7 +76,7 @@ and **Hyperspeed**, the fast one in the city.
 
 ## Classic mode
 
-The default (`?mode=classic&seed=LEVEL` links straight to a level): a slower,
+(`?mode=classic&seed=LEVEL` links straight to a level.) A slower,
 more deliberate game in small open arenas, with the pace of an
 early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 `src/arenas.ts`.

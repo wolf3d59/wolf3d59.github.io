@@ -8,7 +8,7 @@ import { ENEMY_RED, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
 import { GOAL_RADIUS, Level, NAV_FAR, Nav, Pt, PAD_HALF, World, blocked, buildNav, buildWorld, clearLine, navDist, navField, navSteer, resolveCircle } from "./level.js";
 import { Camera, Renderer } from "./renderer.js";
 import { Fx } from "./fx.js";
-import { GATE, GOLD, HEAL, buildStatic, drawFloaters, drawGoal, drawTiles, padMesh } from "./scene.js";
+import { GATE, GOLD, HEAL, buildStatic, drawFloaters, drawGoal, drawPortal, drawTiles, padMesh } from "./scene.js";
 import * as C from "./classic.js";
 import { Controls } from "./input.js";
 import { Net } from "./net.js";
@@ -28,6 +28,8 @@ export const AMMO_FOR = [0, 16, 28, 40, 52];
 export const SPEED_FOR = [0, 0.85, 1, 1.15, 1.3];
 export const HULL_FOR = [0, 70, 100, 135, 170];
 const RESPAWN = 3.5;
+/** Seconds to stay in the portal, so that nobody goes through by accident. */
+const PORTAL_HOLD = 1.1, PORTAL_R = 5;
 /** A supply tile is absorbed by whoever touches it first: one-off, shared by the whole team. */
 export const PAD_AMMO = 10, PAD_HULL = 25;
 const GREEN: Vec3 = [0.25, 1.0, 0.3];
@@ -96,6 +98,9 @@ export class Game {
   private t = 0;
   private sendS = 0; private sendE = 0;
   private staticDirty = true;
+  /** How long I have been in the portal; negative = just came out of it, so it waits until I leave. */
+  private portalT = 0;
+  onPortal: () => void = () => {};
   onToast: (text: string, color?: string) => void = () => {};
 
   constructor(public level: Level, public net: Net | null, public name: string, public gen: number, loadout: Loadout = { ammo: 2, speed: 2, armor: 2 }, vehicle: C.Vehicle = C.VEHICLES[0]) {
@@ -136,6 +141,14 @@ export class Game {
   private enemyMesh(e: Enemy) { return !e.elite ? enemyMesh : this.classic ? meanMesh : eliteMesh; }
   private enemyCol(e: Enemy) { return !e.elite ? ENEMY_RED : this.classic ? MEAN_ORANGE : ELITE_GREEN; }
   get goalsLeft() { return this.collected.filter((c) => !c).length; }
+
+  /** Coming back from the arenas: start at the portal instead of the spawn point. */
+  startAtPortal() {
+    const p = this.level.portal, m = this.me;
+    if (!p) return;
+    const at = resolveCircle(this.world, p.x + ((this.myId % 3) - 1) * 3, p.z, SHIP_R);
+    m.x = this.camX = at.x; m.z = this.camZ = at.z; this.portalT = -1;
+  }
 
   private spawnMe() {
     const s = this.level.spawn, m = this.me;
@@ -355,6 +368,15 @@ export class Game {
           const at = +this.elapsed.toFixed(2);
           this.net?.sure(["g", this.gen, i, at]);
           this.collect(i, at, true);
+        }
+      }
+      const gate = this.level.portal;
+      if (gate && m.alive && !this.won) {
+        if (Math.hypot(m.x - gate.x, m.z - gate.z) > PORTAL_R) this.portalT = 0;
+        else if (this.portalT >= 0) {
+          if (this.portalT === 0) { this.onToast("HOLD FOR CLASSIC", "#c98bff"); sfx.jump(); }
+          this.portalT += dt;
+          if (this.portalT >= PORTAL_HOLD) { this.portalT = -1; sfx.warp(); this.onPortal(); return; }
         }
       }
     } else if (!this.won) {
@@ -758,6 +780,7 @@ export class Game {
     r.setCamera(this.camera(r.width / r.height));
     drawFloaters(r, this.world, t);
     if (this.level.tiles) drawTiles(r, this.level.tiles, t);
+    if (this.level.portal) drawPortal(r, this.level.portal.x, this.level.portal.z, t, clamp(this.portalT / PORTAL_HOLD, 0, 1));
     const padScale = this.classic ? C.RECHARGE_HALF / PAD_HALF : 1;
     this.level.goals.forEach((g, i) => drawGoal(r, g.x, g.z, t, this.collected[i], i * 1.7));
     this.pads.forEach((p, i) => {
@@ -773,7 +796,7 @@ export class Game {
       const q = (f: number, s: number): Vec3 => [b.x + fx * f - fz * s, 0.06, b.z + fz * f + fx * s];
       r.addQuad(q(3.2, -sw * 0.6), q(3.2, sw * 0.6), q(-2.9, sw), q(-2.9, -sw), col, 0.1);
       if (b.thr > 0.1) {
-        r.sprite(b.x - fx * 2.75, 1.12 + (b.y ?? 0), b.z - fz * 2.75, 0.3 + b.thr * 0.25, [1, 0.7, 0.3], 0.45 * b.thr);
+        r.glow(b.x - fx * 2.75, 1.12 + (b.y ?? 0), b.z - fz * 2.75, 0.5 + b.thr * 0.4, [1, 0.7, 0.3], 0.45 * b.thr);
       }
     };
     const m = this.me;
@@ -783,7 +806,7 @@ export class Game {
 
     for (const b of this.bolts) {
       r.mesh(b.enemy ? redBolt : greenBolt, model(b.x, 1.3, b.z, b.yaw, 0, t * 9 + b.x), 1.6);
-      r.sprite(b.x, 1.3, b.z, 0.95, b.enemy ? EBOLT : GREEN, 0.22);
+      r.glow(b.x, 1.3, b.z, 1.5, b.enemy ? EBOLT : GREEN, 0.3);
     }
     this.fx.draw(r);
   }

@@ -23,6 +23,8 @@ export interface Level {
   /** Set on classic levels: the level number, which decides the rules in play. */
   classic?: number;
   tiles?: Tile[];
+  /** City sectors: an optional way through to the classic arenas. */
+  portal?: Pt;
 }
 
 export const PAD_HALF = 4.5;
@@ -161,10 +163,10 @@ export function generateLevel(seed: number): Level {
 
   const ok = (x: number, z: number, clear: number, minSpawn: number) =>
     Math.hypot(x - spawn.x, z - spawn.z) >= minSpawn && !placed.some((p) => Math.hypot(x - p.x, z - p.z) < p.rad + clear);
-  const scatter = (out: Pt[], n: number, clear: number, minSpawn: number, minApart: number): Pt[] => {
+  const scatter = (out: Pt[], n: number, clear: number, minSpawn: number, minApart: number, maxSpawn = 1e9): Pt[] => {
     for (let tries = 0; out.length < n && tries < 9000; tries++) {
       const x = (r() * 2 - 1) * (half - 12), z = (r() * 2 - 1) * (half - 12);
-      if (!ok(x, z, clear, minSpawn)) continue;
+      if (!ok(x, z, clear, minSpawn) || Math.hypot(x - spawn.x, z - spawn.z) > maxSpawn) continue;
       if (out.some((p) => Math.hypot(x - p.x, z - p.z) < minApart)) continue;
       const pt = { x: Math.round(x), z: Math.round(z) };
       out.push(pt);
@@ -188,7 +190,9 @@ export function generateLevel(seed: number): Level {
   }
   scatter(enemies, 14, 5, 85, 40);
 
-  return { name: `Sector ${seed}`, seed, half, spawn, obstacles, goals, pads, enemies };
+  // last, so that sectors keep the layout they had before there were portals
+  const portal = scatter([], 1, 6.5, 60, 0, 190)[0];
+  return { name: `Sector ${seed}`, seed, half, spawn, obstacles, goals, pads, enemies, ...(portal ? { portal } : {}) };
 }
 
 /** Throws on anything that is not a usable level (imported JSON, peers). */
@@ -220,13 +224,14 @@ export function validateLevel(o: any): Level {
       return { k: t.k, x: t.x, z: t.z, r: num(t.r) ? t.r : 0 };
     });
   }
+  const portal = o.portal && !extra.classic ? pts([o.portal], 1)[0] : null;
   return {
     name: String(o.name ?? "Custom").slice(0, 40),
     seed: num(o.seed) ? o.seed : 0,
     half: o.half, spawn, obstacles, goals,
     pads: pts(o.pads ?? [], 60),
     enemies: pts(o.enemies ?? [], 40),
-    ...extra,
+    ...extra, ...(portal ? { portal } : {}),
   };
 }
 
