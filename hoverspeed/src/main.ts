@@ -134,20 +134,22 @@ function renderVehicles() {
   }
 }
 
-// ---- which game: the city, or the classic arenas
-let classic = (params.get("mode") || store.get("hoverspeed.mode")) === "classic";
+// ---- which game: the classic arenas (the default), or hyperspeed in the city.
+// A link with only a seed predates the choice and means a city sector.
+const asked = params.get("mode") || (params.get("seed") ? "hyperspeed" : store.get("hoverspeed.mode"));
+let classic = asked !== "hyperspeed";
 function setClassic(on: boolean) {
   classic = on;
-  store.set("hoverspeed.mode", on ? "classic" : "city");
-  $("m-city").setAttribute("aria-pressed", String(!on)); $("m-classic").setAttribute("aria-pressed", String(on));
+  $("m-hyper").setAttribute("aria-pressed", String(!on)); $("m-classic").setAttribute("aria-pressed", String(on));
   $("menu").classList.toggle("classic", on);
   $("seed-label").textContent = on ? "Start level" : "Sector seed";
   seedIn.max = String(on ? LAST_CLASSIC : 999999);
   seedIn.value = on ? store.get("hoverspeed.level") || "1" : store.get("hoverspeed.seed") || String(1 + Math.floor(Math.random() * 9999));
   renderLoadout();
 }
-$("m-city").onclick = () => setClassic(false);
-$("m-classic").onclick = () => setClassic(true);
+const pickMode = (on: boolean) => { store.set("hoverspeed.mode", on ? "classic" : "hyperspeed"); setClassic(on); };
+$("m-hyper").onclick = () => pickMode(false);
+$("m-classic").onclick = () => pickMode(true);
 setClassic(classic);
 if (params.get("seed")) seedIn.value = params.get("seed")!;
 

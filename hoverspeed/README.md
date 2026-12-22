@@ -42,7 +42,10 @@ TypeScript sources are served next to it: the source map points at
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
-## How it plays
+There are two modes, chosen at the top of the menu: **Classic** (the default)
+and **Hyperspeed**, the fast one in the city.
+
+## Hyperspeed mode
 
 - **Goals** are gold gems under a beam of light you can spot over the
   rooftops; each one must be touched once by any player. The diamonds under the
@@ -69,8 +72,8 @@ TypeScript sources are served next to it: the source map points at
 
 ## Classic mode
 
-Pick **Classic** at the top of the menu (or open `?mode=classic&seed=LEVEL`)
-for a slower, more deliberate game in small open arenas, with the pace of an
+The default (`?mode=classic&seed=LEVEL` links straight to a level): a slower,
+more deliberate game in small open arenas, with the pace of an
 early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 `src/arenas.ts`.
 
@@ -91,7 +94,7 @@ early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 - 18 arenas repeat for as long as you last; the horizon and the solids change
   colour every three levels.
 
-## Levels
+## Hyperspeed levels
 
 Each sector is a vast abstract city in a Tron-era art-deco style: dark
 stepped towers edged in neon, bands of light, nothing fussy. It is laid out
