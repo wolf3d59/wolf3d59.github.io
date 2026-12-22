@@ -54,6 +54,15 @@
   .chk.show { display:flex; }
   .chk input { width:18px; height:18px; accent-color:var(--teal); }
 
+  .seg { display:flex; }
+  .seg button { flex:1; padding:.6em .2em; border-color:rgba(25,224,208,.45); font-size:.72rem; letter-spacing:.08em; min-width:0; }
+  .seg button + button { border-left:0; }
+  .seg button[aria-pressed=true] { background:var(--teal); color:#001; }
+  #mode { margin-bottom:14px; }
+  #menu .c-only, #menu.classic .x-only { display:none; }
+  #menu.classic .c-only:not(.desk):not(.touch), body:not(.touch-ui) #menu.classic .desk.c-only, .touch-ui #menu.classic .touch.c-only { display:block; }
+  #loadout .seg { margin-bottom:4px; }
+  #loadout .seg button { padding:.55em 0; font-size:.68rem; letter-spacing:0; }
   #loadout { display:grid; gap:5px; margin-bottom:14px; }
   #loadout .lr { display:grid; grid-template-columns:4.2em 2.2em 1fr 2.2em 7.5em; gap:6px; align-items:center; font-size:.72rem; letter-spacing:.1em; }
   #loadout button { padding:.25em 0; font-size:.9rem; letter-spacing:0; }
@@ -73,6 +82,11 @@
   #hp .txt { font-size:.62rem; letter-spacing:.2em; color:var(--teal); margin-top:4px; }
   #hp .bar.ammo { height:7px; margin-top:7px; border-color:#4dff5a; width:70%; }
   #hp .bar.ammo .fill { background:#4dff5a; box-shadow:0 0 8px #4dff5a; }
+  #hp .en { display:none; }
+  #hud.classic #hp .en { display:block; }
+  #hp .bar.en { height:7px; margin-top:7px; border-color:#19f2ff; width:70%; }
+  #hp .bar.en .fill { background:#19f2ff; box-shadow:0 0 8px #19f2ff; }
+  #hud.classic #radar { top:calc(max(12px,env(safe-area-inset-top)) + 100px); }
   #ammo-txt { color:#4dff5a !important; }
   #ammo-txt.dry { color:#ff5a4a !important; }
   #radar { left:max(12px,env(safe-area-inset-left)); top:calc(max(12px,env(safe-area-inset-top)) + 72px); width:104px; height:104px; opacity:.9; }
@@ -106,9 +120,15 @@
   #strafe i:first-child::before { border-right:14px solid var(--teal); border-left:0; }
   #strafe i:last-child::before { border-left:14px solid var(--teal); border-right:0; }
   #strafe.l i:first-child, #strafe.r i:last-child { background:rgba(25,224,208,.4); }
+  #jump, #hyper { width:70px; height:56px; bottom:calc(env(safe-area-inset-bottom) + 134px); padding:0; font-size:.68rem; letter-spacing:.06em; pointer-events:auto; touch-action:none; display:none; border-radius:28px; }
+  #jump { right:calc(env(safe-area-inset-right) + 10px); }
+  #hyper { right:calc(env(safe-area-inset-right) + 88px); border-color:#19f2ff; color:#19f2ff; }
+  #jump.on, #hyper.on { background:rgba(25,224,208,.4); }
   .touch, #full { display:none; }
   .touch-ui .touch, .touch-ui #stickzone, .touch-ui #stick, .touch-ui #fire, .touch-ui #full.can { display:block; }
   .touch-ui #strafe { display:flex; }
+  .touch-ui #hud.classic #strafe { display:none; }
+  .touch-ui #hud.classic #jump, .touch-ui #hud.classic #hyper { display:block; }
   .touch-ui .desk { display:none; }
 
   /* ---------- overlays ---------- */
@@ -176,12 +196,13 @@
    <div class="col">
     <h1>HOVERSPEED</h1>
     <div class="tag">FIND EVERY GOAL · TOGETHER</div>
+    <div id="mode" class="seg" role="group" aria-label="Game mode"><button id="m-city">City</button><button id="m-classic">Classic</button></div>
     <div class="row">
       <div><label for="name">Call sign</label><input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false"></div>
-      <div style="flex:.8"><label for="seed">Sector seed</label><input id="seed" type="number" inputmode="numeric" min="1" max="999999"></div>
-      <button id="dice" class="ghost" title="Random seed" aria-label="Random seed">RND</button>
+      <div style="flex:.8"><label for="seed" id="seed-label">Sector seed</label><input id="seed" type="number" inputmode="numeric" min="1" max="999999"></div>
+      <button id="dice" class="ghost x-only" title="Random seed" aria-label="Random seed">RND</button>
     </div>
-    <label class="chk" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
+    <label class="chk x-only" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
     <label id="load-label">Loadout</label>
     <div id="loadout"></div>
    </div>
@@ -195,12 +216,15 @@
       <button id="coop" class="hot">Co-op</button>
     </div>
     <div class="stack">
-      <button id="edit">Level editor</button>
+      <button id="edit" class="x-only">Level editor</button>
       <button id="full" class="ghost">Full screen</button>
     </div>
     <div id="menu-status" role="status"></div>
-    <div class="hint desk">W/S or ↑/↓ thrust · A/D or ←/→ turn · Q/E strafe · SPACE fire · V wireframe · M mute · ESC menu</div>
-    <div class="hint touch">Left thumb drives · right thumb fires · arrows strafe</div>
+    <div class="c-only hint">Find the flags in a small open arena. Slow, deliberate craft; recharges move each time they are used; cyan gates are linked.</div>
+    <div class="hint desk c-only">W/S drive · A/D turn · SPACE fire · J jump · H hyperspace (safe on a full charge) · V wireframe · ESC menu</div>
+    <div class="hint desk x-only">W/S or ↑/↓ thrust · A/D or ←/→ turn · Q/E strafe · SPACE fire · V wireframe · M mute · ESC menu</div>
+    <div class="hint touch x-only">Left thumb drives · right thumb fires · arrows strafe</div>
+    <div class="hint touch c-only">Left thumb drives · right thumb fires, jumps and warps</div>
    </div>
   </div>
 </div>
@@ -208,7 +232,7 @@
 <div id="hud" class="screen">
   <div id="stickzone"></div>
   <div id="labels"></div>
-  <div id="hp"><div class="bar"><div class="fill" id="hp-fill"></div></div><div class="txt" id="hp-txt">HULL 100</div><div class="bar ammo"><div class="fill" id="ammo-fill"></div></div><div class="txt" id="ammo-txt">AMMO</div></div>
+  <div id="hp"><div class="bar"><div class="fill" id="hp-fill"></div></div><div class="txt" id="hp-txt">HULL 100</div><div class="bar ammo"><div class="fill" id="ammo-fill"></div></div><div class="txt" id="ammo-txt">AMMO</div><div class="bar en"><div class="fill" id="en-fill"></div></div><div class="txt en" id="en-txt" style="color:#19f2ff"></div></div>
   <canvas id="radar" width="208" height="208"></canvas>
   <div id="top"><div id="timer">0:00.0</div><div id="pips"></div></div>
   <div id="btns">
@@ -220,6 +244,8 @@
   <div id="toast"></div>
   <div id="stick"><div id="knob"></div></div>
   <div id="strafe" role="group" aria-label="Strafe left or right"><i></i><i></i></div>
+  <button id="jump">JUMP</button>
+  <button id="hyper">HYPER</button>
   <button id="fire">FIRE</button>
 </div>
 

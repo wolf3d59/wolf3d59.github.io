@@ -74,7 +74,7 @@ precision mediump float;
 #endif
 varying vec2 vUv; uniform vec3 uRight; uniform vec3 uUp; uniform vec3 uFwd; uniform vec2 uTan; uniform float uWire; uniform float uTime;
 uniform vec3 uHz; uniform vec3 uMg; uniform vec3 uInd; uniform vec3 uTop; uniform vec3 uSunA; uniform vec3 uSunB; uniform vec3 uGlow;
-uniform float uSunEl; uniform float uMoonEl; uniform float uStars; uniform float uDay;
+uniform float uSunEl; uniform float uMoonEl; uniform float uStars; uniform float uDay; uniform float uBand;
 float hash(float n){ return fract(sin(n*127.1)*43758.5453); }
 float hash2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 float ridge(float az){
@@ -101,7 +101,10 @@ void main(){
   float cut = (1.0-smoothstep(-0.2,0.11,sp.y))*0.85*(1.0-min(1.0,uDay*1.2));
   float inSun = step(r,sunR)*step(cut,band);
   vec3 col;
-  if (el < 0.0) {
+  if (uBand > 0.0) {
+    float k = clamp(1.0-el/uBand,0.0,1.0);
+    col = el < 0.0 ? uHz*exp(el*40.0)*0.25 : uHz*k*sqrt(k);
+  } else if (el < 0.0) {
     col = uHz*exp(-abs(az)*2.6)*exp(el*16.0)*0.28;
   } else {
     col = mix(uHz,uMg,smoothstep(0.0,0.28,el));
@@ -486,7 +489,7 @@ export class Renderer {
     const v3 = (n: string, v: Vec3) => gl.uniform3fv(this.pSky.loc(n), v), f1 = (n: string, v: number) => gl.uniform1f(this.pSky.loc(n), v);
     v3("uHz", sky.hz); v3("uMg", sky.mg); v3("uInd", sky.ind); v3("uTop", sky.top);
     v3("uSunA", sky.sunA); v3("uSunB", sky.sunB); v3("uGlow", sky.glow);
-    f1("uSunEl", sky.sunEl); f1("uMoonEl", sky.moonEl); f1("uStars", sky.stars); f1("uDay", sky.day);
+    f1("uSunEl", sky.sunEl); f1("uMoonEl", sky.moonEl); f1("uStars", sky.stars); f1("uDay", sky.day); f1("uBand", sky.band);
     this.fsq(this.pSky);
 
     // filled polygons

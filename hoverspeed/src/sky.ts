@@ -15,6 +15,8 @@ export interface Sky {
   moonEl: number; stars: number;
   /** 0 = evening or night, 1 = full daylight */
   day: number;
+  /** classic mode: height of a single band of colour on a black sky (0 = a full sky) */
+  band: number;
   /** light on the solid polygons */
   light: Vec3; amb: Vec3; fog: Vec3;
 }
@@ -22,11 +24,11 @@ export interface Sky {
 const c = (h: number): Vec3 => [(h >> 16) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 const k = (v: Vec3, s: number): Vec3 => [v[0] * s, v[1] * s, v[2] * s];
 
-const NO_MOON = -0.35;
+export const NO_MOON = -0.35;
 type Row = [hz: number, mg: number, ind: number, top: number, sunA: number, sunB: number, sunEl: number, stars: number];
 
 const evening = ([hz, mg, ind, top, a, b, sunEl, stars]: Row): Sky => ({
-  hz: c(hz), mg: c(mg), ind: c(ind), top: c(top), sunA: c(a), sunB: c(b), glow: k(c(hz), 0.55), sunEl, moonEl: NO_MOON, stars, day: 0,
+  hz: c(hz), mg: c(mg), ind: c(ind), top: c(top), sunA: c(a), sunB: c(b), glow: k(c(hz), 0.55), sunEl, moonEl: NO_MOON, stars, day: 0, band: 0,
   light: k(c(hz), 1.25), amb: [0.12 + c(ind)[0] * 0.5, 0.09 + c(ind)[1] * 0.5, 0.14 + c(ind)[2] * 0.5], fog: k(c(mg), 0.17),
 });
 

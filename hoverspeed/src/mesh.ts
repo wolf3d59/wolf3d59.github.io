@@ -205,20 +205,24 @@ export function boltMesh(col: Vec3, r = 0.62): Mesh {
 
 export type Collider =
   | { t: "c"; x: number; z: number; r: number; low?: boolean }
-  | { t: "b"; x: number; z: number; hw: number; hd: number; rot: number; low?: boolean };
-// "low" colliders are short enough for the chase camera to see over.
+  | { t: "b"; x: number; z: number; hw: number; hd: number; rot: number; low?: boolean; rail?: boolean };
+// "low" colliders are short enough for the chase camera to see over; a "rail" is
+// lower still: shots pass over it and a jumping craft clears it.
 
 // An abstract art-deco city: dark stepped masses, neon edges, bands of light.
 export const OBSTACLE_KINDS = [
   "highrise", "slab", "block", "tunnel", "tower", "needle", "neonwall", "beacon", "pylon", "arch", "ziggurat", "obelisk",
 ] as const;
-export type ObstacleKind = (typeof OBSTACLE_KINDS)[number];
+// Plain solids for the classic arenas; the variant picks their colour.
+export const CLASSIC_KINDS = ["cbox", "cpyramid", "cbunker", "cwall", "cmill", "ccolumn", "crail"] as const;
+export type ClassicKind = (typeof CLASSIC_KINDS)[number];
+export type ObstacleKind = (typeof OBSTACLE_KINDS)[number] | ClassicKind;
 
 export interface BuiltObstacle {
   mesh: Mesh;
   colliders: Collider[];
   /** Hovering, spinning part drawn every frame (local coords). */
-  floater?: { mesh: Mesh; y: number; spin: number };
+  floater?: { mesh: Mesh; y: number; spin: number; /** a wheel facing local +z, this far out, instead of a turntable */ wheel?: number };
   /** Rough footprint radius, for placement spacing. */
   radius: number;
 }
@@ -228,7 +232,51 @@ const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 const NEONS: Vec3[] = [[0.3, 0.75, 1.0], [1.0, 0.25, 0.8], [1.0, 0.5, 0.15], [0.62, 0.42, 1.0], [1.0, 0.9, 0.65], [0.2, 0.95, 0.9]];
 const BODIES: Vec3[] = [[0.13, 0.12, 0.21], [0.17, 0.12, 0.19], [0.1, 0.14, 0.21], [0.18, 0.15, 0.23], [0.12, 0.11, 0.16]];
 
+const rgb = (r: number, g: number, b: number): Vec3 => [r / 255, g / 255, b / 255];
+const SOLIDS: Vec3[] = [
+  rgb(255, 255, 0), rgb(0, 121, 255), rgb(219, 58, 121), rgb(136, 0, 215), rgb(0, 30, 255),
+  rgb(216, 216, 0), rgb(0, 102, 255), rgb(219, 0, 101), rgb(136, 19, 136), rgb(0, 30, 255),
+];
+const solidColour = (group: number): Vec3 => SOLIDS[((group % SOLIDS.length) + SOLIDS.length) % SOLIDS.length];
+
+/** The old arena shapes at their old proportions, long side along local z. */
+function buildClassic(kind: ClassicKind, group: number): BuiltObstacle {
+  const m = new Mesh(), c = solidColour(group), body: Vec3 = [c[0] * 0.22 + 0.03, c[1] * 0.22 + 0.03, c[2] * 0.22 + 0.03], edge = brighten(c);
+  const lit = () => { for (let i = 9; i < m.lin.length; i += LIN_STRIDE) m.lin[i] = 1; };
+  const box = (w: number, d: number, more: object = {}): Collider => ({ t: "b", x: 0, z: 0, hw: w / 2, hd: d / 2, rot: 0, ...more });
+  let col: Collider[] = [], radius = 3, floater: BuiltObstacle["floater"];
+  switch (kind) {
+    case "cbox": m.box(0, 0, 0, 4.7, 4.7, 4.7, body, 0, 0, edge); col = [box(4.7, 4.7)]; radius = 3.4; break;
+    case "cpyramid": m.prism(3, 0, 0, 4.7, 0, 0, 5.1, body, 0, Math.PI / 2, edge); col = [{ t: "c", x: 0, z: 0, r: 2.7 }]; radius = 4.7; break;
+    case "cbunker": {
+      m.box(0, 0, 0, 6.5, 2.6, 6.5, body, 0, 0, edge);
+      m.center = [0, 2.6, 0];
+      const a: Vec3 = [0, 3.9, -3.25], b: Vec3 = [0, 3.9, 3.25], q = (x: number, z: number): Vec3 => [x * 3.25, 2.6, z * 3.25];
+      m.poly([q(-1, -1), q(-1, 1), b, a], body, 0.1, true, edge); m.poly([q(1, -1), q(1, 1), b, a], body, 0.1, true, edge);
+      m.poly([q(-1, -1), q(1, -1), a], body, 0, true, edge); m.poly([q(-1, 1), q(1, 1), b], body, 0, true, edge);
+      col = [box(6.5, 6.5, { low: true })]; radius = 4.6; break;
+    }
+    case "cwall": m.box(0, 0, 0, 0.5, 3.9, 9.1, body, 0, 0, edge); col = [box(0.5, 9.1)]; radius = 4.6; break;
+    case "ccolumn": m.prism(8, 0, 0, 1.4, 1.4, 0, 6.5, body, 0, Math.PI / 8, edge); col = [{ t: "c", x: 0, z: 0, r: 1.35 }]; radius = 1.4; break;
+    case "crail": m.box(0, 0, 0, 0.8, 0.75, 17, body, 0, 0, edge); col = [box(0.8, 17, { low: true, rail: true })]; radius = 8.5; break;
+    case "cmill": {
+      m.prism(4, 0, 0, 1.1, 0.55, 0, 5.2, body, 0, Math.PI / 4, edge);
+      const f = new Mesh(); f.center = [0, 0, -1];
+      for (let k = 0; k < 4; k++) {
+        const t = (k * TAU) / 4, s = Math.sin(t), o = Math.cos(t), P = (x: number, y: number): Vec3 => [x * o + y * s, y * o - x * s, 0];
+        f.poly([P(0, 0), P(0.52, 3.25), P(-0.52, 3.25)], c, 0.5, true, edge);
+      }
+      for (let i = 9; i < f.lin.length; i += LIN_STRIDE) f.lin[i] = 1;
+      floater = { mesh: f, y: 3.8, spin: 1.6, wheel: 0.8 };
+      col = [box(1.5, 1.5)]; radius = 1.2; break;
+    }
+  }
+  lit();
+  return { mesh: m, colliders: col, radius, floater };
+}
+
 export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacle {
+  if ((CLASSIC_KINDS as readonly string[]).includes(kind)) return buildClassic(kind as ClassicKind, variant);
   const r = rng(variant * 7919 + 13);
   const m = new Mesh();
   const col: Collider[] = [];

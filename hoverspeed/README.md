@@ -38,6 +38,7 @@ TypeScript sources are served next to it: the source map points at
 | Thrust / turn | W S A D or arrows | left thumb stick |
 | Strafe | Q / E | arrow rocker above FIRE |
 | Fire | Space | FIRE button |
+| Jump, hyperspace (classic) | J or Shift, H | JUMP, HYPER |
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
@@ -65,6 +66,30 @@ TypeScript sources are served next to it: the source map points at
 - Getting hit warps and blurs the whole screen. Lose all hull and you derez
   and respawn at the start a few seconds later — the clock keeps running.
 - When the last goal is found every craft derezzes and the time is recorded.
+
+## Classic mode
+
+Pick **Classic** at the top of the menu (or open `?mode=classic&seed=LEVEL`)
+for a slower, more deliberate game in small open arenas, with the pace of an
+early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
+`src/arenas.ts`.
+
+- **Craft** go straight to full speed with no drift, turn slowly and cannot
+  strafe. Choose Balanced, Speedy, Strong, or Custom (15 points between speed,
+  shields and ammo). One hit costs one shield; a shield grows back every
+  half minute.
+- **Jump** over shots, rails, acid and pushers, but not over solids.
+  **Hyperspace** drops you somewhere random and empties the energy cell;
+  it is only sure to be safe on a full charge.
+- **Recharges:** six squares, each worth 10 rounds and a shield. A used one
+  reappears somewhere else.
+- **Floor:** cyan gates are linked, orange pushers throw you the way they
+  point, green acid eats shields, brown mud slows you.
+- **Robots** always come for you, fire more often the closer they are, and
+  return a limited number of times. Orange ones are faster, tougher and aim
+  ahead. Numbers, armor and speed grow with the level.
+- 18 arenas repeat for as long as you last; the horizon and the solids change
+  colour every three levels.
 
 ## Levels
 
@@ -109,6 +134,7 @@ Same trust-based recipe as the lobbylink example games:
 | `src/renderer.ts` | WebGL: sky, hidden-line wireframe, bloom, hit distortion |
 | `src/mesh.ts` | the hovercraft and every building shape |
 | `src/level.ts` | level format, seeded generator, collisions |
+| `src/classic.ts`, `src/arenas.ts` | classic mode: rules, colours, arena layouts |
 | `src/fx.ts` | derez shards, sparks, shock rings |
 | `src/editor.ts` | level editor |
 | `src/net.ts`, `src/lobbylink.ts` | lobby wrapper and the vendored lobbylink client (BSD, see `LICENSE.lobbylink`) |

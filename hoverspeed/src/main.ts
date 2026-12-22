@@ -4,12 +4,13 @@ import { model } from "./math.js";
 import { TEALS, shipMesh } from "./mesh.js";
 import { Level, World, buildWorld, generateLevel, validateLevel } from "./level.js";
 import { SECTIONS, nextSection, skyAt } from "./sky.js";
+import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky } from "./classic.js";
 import { Renderer } from "./renderer.js";
-import { buildStatic, drawFloaters, drawGoal } from "./scene.js";
+import { buildStatic, drawFloaters, drawGoal, drawTiles } from "./scene.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
-import { initInput, readControls, releaseInput } from "./input.js";
+import { holdButton, initInput, readControls, releaseInput } from "./input.js";
 import { muted, setMuted, sfx, unlockAudio } from "./audio.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -36,7 +37,7 @@ let paused = false;
 let winShown = false;
 let fromEditor = false;
 let attract: World | null = null;
-let attractSeed = -1;
+let attractSeed = "";
 let helloTimer = 0;
 let lastHello = 0;
 const menuShip = shipMesh(TEALS[0]);
@@ -48,7 +49,6 @@ const menuShip = shipMesh(TEALS[0]);
 const nameIn = $<HTMLInputElement>("name"), seedIn = $<HTMLInputElement>("seed"), codeIn = $<HTMLInputElement>("code"), customIn = $<HTMLInputElement>("custom");
 const params = new URLSearchParams(location.search);
 nameIn.value = store.get("hoverspeed.name") || "PILOT-" + Math.floor(100 + Math.random() * 900);
-seedIn.value = params.get("seed") || store.get("hoverspeed.seed") || String(1 + Math.floor(Math.random() * 9999));
 codeIn.value = (params.get("room") || "").toUpperCase();
 
 function customLevel(): Level | null {
@@ -67,6 +67,7 @@ try {
   if (l && ok(l.ammo) && ok(l.speed) && ok(l.armor) && l.ammo + l.speed + l.armor <= LOADOUT_POINTS) loadout = { ammo: l.ammo, speed: l.speed, armor: l.armor };
 } catch { /* keep the default */ }
 function renderLoadout() {
+  if (classic) { renderVehicles(); return; }
   const box = $("loadout"), left = LOADOUT_POINTS - loadout.ammo - loadout.speed - loadout.armor;
   $("load-label").textContent = `Loadout — trade ammo, speed and armor (${left} point${left === 1 ? "" : "s"} spare)`;
   box.innerHTML = "";
@@ -93,10 +94,67 @@ function renderLoadout() {
     box.appendChild(row);
   }
 }
-renderLoadout();
 
-const seedValue = () => Math.max(1, Math.min(999999, parseInt(seedIn.value, 10) || 1));
+// ---- classic mode: pick one of four vehicles; the last is yours to balance
+let vehicleIx = Math.max(0, Math.min(3, parseInt(store.get("hoverspeed.vehicle") || "0", 10) || 0));
+const custom: Vehicle = { ...VEHICLES[3] };
+try {
+  const v = JSON.parse(store.get("hoverspeed.vehicle3") || "null");
+  const ok = (k: keyof typeof VEHICLE_MAX) => Number.isInteger(v[k]) && v[k] >= 1 && v[k] <= VEHICLE_MAX[k];
+  if (v && ok("speed") && ok("shields") && ok("ammo") && v.speed + v.shields + v.ammo <= VEHICLE_POINTS) Object.assign(custom, { speed: v.speed, shields: v.shields, ammo: v.ammo });
+} catch { /* keep the default */ }
+const vehicle = (): Vehicle => (vehicleIx === 3 ? custom : VEHICLES[vehicleIx]);
+function renderVehicles() {
+  const box = $("loadout"), v = vehicle(), mine = vehicleIx === 3, left = VEHICLE_POINTS - custom.speed - custom.shields - custom.ammo;
+  $("load-label").textContent = mine ? `Vehicle — ${left} point${left === 1 ? "" : "s"} spare` : "Vehicle";
+  box.innerHTML = "";
+  const tabs = document.createElement("div"); tabs.className = "seg";
+  VEHICLES.forEach((q, i) => {
+    const b = document.createElement("button");
+    b.textContent = q.name; b.setAttribute("aria-pressed", String(i === vehicleIx));
+    b.onclick = () => { vehicleIx = i; store.set("hoverspeed.vehicle", String(i)); renderVehicles(); };
+    tabs.appendChild(b);
+  });
+  box.appendChild(tabs);
+  for (const key of ["speed", "shields", "ammo"] as const) {
+    const row = document.createElement("div"); row.className = "lr";
+    const name = document.createElement("span"); name.textContent = key.toUpperCase();
+    const btn = (text: string, d: number, on: boolean) => {
+      const b = document.createElement("button");
+      b.textContent = text; b.disabled = !on; b.style.visibility = mine ? "" : "hidden";
+      b.setAttribute("aria-label", `${d < 0 ? "Less" : "More"} ${key}`);
+      b.onclick = () => { custom[key] += d; store.set("hoverspeed.vehicle3", JSON.stringify(custom)); renderVehicles(); };
+      return b;
+    };
+    const pips = document.createElement("div"); pips.className = "pips";
+    for (let i = 1; i <= VEHICLE_MAX[key]; i++) { const p = document.createElement("i"); if (i <= v[key]) p.className = "on"; pips.appendChild(p); }
+    const val = document.createElement("span"); val.className = "val"; val.textContent = key === "ammo" ? `${v.ammo * ROUNDS_PER_AMMO} rounds` : String(v[key]);
+    row.append(name, btn("−", -1, custom[key] > 1), pips, btn("+", 1, custom[key] < VEHICLE_MAX[key] && left > 0), val);
+    box.appendChild(row);
+  }
+}
+
+// ---- which game: the city, or the classic arenas
+let classic = (params.get("mode") || store.get("hoverspeed.mode")) === "classic";
+function setClassic(on: boolean) {
+  classic = on;
+  store.set("hoverspeed.mode", on ? "classic" : "city");
+  $("m-city").setAttribute("aria-pressed", String(!on)); $("m-classic").setAttribute("aria-pressed", String(on));
+  $("menu").classList.toggle("classic", on);
+  $("seed-label").textContent = on ? "Start level" : "Sector seed";
+  seedIn.max = String(on ? LAST_CLASSIC : 999999);
+  seedIn.value = on ? store.get("hoverspeed.level") || "1" : store.get("hoverspeed.seed") || String(1 + Math.floor(Math.random() * 9999));
+  renderLoadout();
+}
+$("m-city").onclick = () => setClassic(false);
+$("m-classic").onclick = () => setClassic(true);
+setClassic(classic);
+if (params.get("seed")) seedIn.value = params.get("seed")!;
+
+const seedValue = () => Math.max(1, Math.min(classic ? LAST_CLASSIC : 999999, parseInt(seedIn.value, 10) || 1));
+const saveSeed = () => store.set(classic ? "hoverspeed.level" : "hoverspeed.seed", String(seedValue()));
 function chosenLevel(): Level {
+  if (classic) return classicLevel(seedValue());
   const c = customIn.checked ? customLevel() : null;
   return c ?? generateLevel(seedValue());
 }
@@ -111,7 +169,7 @@ function show(m: Mode) {
   $("editor").classList.toggle("show", m === "editor");
   for (const id of ["pause", "win", "ed-dialog"]) $(id).classList.remove("show");
   paused = false; winShown = false;
-  if (m === "menu") { attractSeed = -1; refreshCustom(); }
+  if (m === "menu") { attractSeed = ""; refreshCustom(); }
 }
 
 // ---------------------------------------------------------------------------
@@ -119,15 +177,19 @@ function show(m: Mode) {
 // ---------------------------------------------------------------------------
 
 function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", sky = 0) {
-  game = new Game(level, net, pilot(), gen, loadout);
+  game = new Game(level, net, pilot(), gen, loadout, vehicle());
   game.elapsed = elapsed;
   game.sky0 = sky;
   game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
-  game.padsTaken = game.padsTaken.map((_, i) => pads[i] === "1");
+  game.syncPads(pads, true);
+  $("hud").classList.toggle("classic", !!level.classic);
+  $("win").querySelector("h2")!.textContent = level.classic ? "LEVEL CLEARED" : "SECTOR CLEARED";
+  $("w-next").textContent = level.classic ? "Next level ▶\uFE0E" : "Next sector ▶\uFE0E";
+  $("p-restart").textContent = level.classic ? "Restart level" : "Restart sector";
   game.onToast = toast;
   const pips = $("pips");
   pips.innerHTML = "";
-  hudHp = hudAmmo = -1;
+  hudHp = hudAmmo = hudEnergy = -1;
   level.goals.forEach(() => pips.appendChild(document.createElement("i")));
   $("room").textContent = net ? `ROOM ${net.code}` : level.name.toUpperCase();
   show("game");
@@ -260,21 +322,24 @@ function drawRadar(g: Game) {
     else { rc.moveTo(px, py - size * 1.5); rc.lineTo(px + size * 1.3, py + size); rc.lineTo(px - size * 1.3, py + size); }
     rc.fill();
   };
-  g.level.pads.forEach((p, i) => { if (!g.padsTaken[i]) dot(p.x, p.z, "#2dff66", 4, "sq", false); });
+  for (const t of g.level.tiles ?? []) if (t.k === "gate") {
+    dot(t.x, t.z, "#19f2ff", 6, "sq", false); dot(t.x, t.z, "#04121a", 3, "sq", false);
+  } else if (t.k === "acid") dot(t.x, t.z, "rgba(130,255,20,.45)", 3, "sq", false);
+  g.pads.forEach((p, i) => { if (!g.padsTaken[i]) dot(p.x, p.z, "#2dff66", 4, "sq", false); });
   g.level.goals.forEach((p, i) => { if (!g.collected[i]) dot(p.x, p.z, "#ffd040", 5, "di", true); });
-  for (const e of g.enemies) if (e.alive) dot(e.x, e.z, e.elite ? "#5dff7a" : "#ff4030", e.elite ? 5 : 4, "tri", false);
+  for (const e of g.enemies) if (e.alive) dot(e.x, e.z, e.elite ? (g.classic ? "#ff9a20" : "#5dff7a") : "#ff4030", e.elite ? 5 : 4, "tri", false);
   for (const p of g.remotes.values()) if (p.alive) dot(p.x, p.z, "#7ff", 4.5, "tri", true);
   rc.fillStyle = "#fff";
   rc.beginPath(); rc.moveTo(c, c - 9); rc.lineTo(c + 6, c + 6); rc.lineTo(c - 6, c + 6); rc.fill();
 }
 
-let hudHp = -1, hudT = "", hudAmmo = -1;
+let hudHp = -1, hudT = "", hudAmmo = -1, hudEnergy = -1;
 function updateHud(g: Game) {
   const hp = Math.max(0, Math.round(g.me.hp));
   if (hp !== hudHp) {
     hudHp = hp;
     $("hp-fill").style.width = Math.min(100, (hp / g.maxHp) * 100) + "%";
-    $("hp-txt").textContent = g.me.alive || g.won ? `HULL ${hp}` : "REZZING…";
+    $("hp-txt").textContent = g.me.alive || g.won ? `${g.classic ? "SHIELDS" : "HULL"} ${hp}` : "REZZING…";
   }
   const ammo = Math.floor(g.me.ammo);
   if (ammo !== hudAmmo) {
@@ -282,6 +347,15 @@ function updateHud(g: Game) {
     $("ammo-fill").style.width = (ammo / g.maxAmmo) * 100 + "%";
     $("ammo-txt").textContent = ammo > 0 ? `AMMO ${ammo}` : "AMMO OUT";
     $("ammo-txt").classList.toggle("dry", ammo === 0);
+  }
+  if (g.classic) {
+    const e = Math.floor((g.classic.energy / ENERGY) * 100);
+    if (e !== hudEnergy) {
+      hudEnergy = e;
+      $("en-fill").style.width = e + "%";
+      const jumps = Math.floor(g.classic.energy / JUMP_COST);
+      $("en-txt").textContent = e >= 99 ? "HYPERSPACE SAFE" : jumps ? `JUMPS ${jumps}` : "CHARGING";
+    }
   }
   const t = fmt(g.won ? g.finish : g.elapsed);
   if (t !== hudT) { hudT = t; $("timer").textContent = t; }
@@ -304,8 +378,9 @@ function updateHud(g: Game) {
     winShown = true;
     $("win-time").textContent = fmt(g.finish);
     let best = "";
-    if (g.level.name.startsWith("Sector")) {
-      const key = "hoverspeed.best." + g.level.seed, prev = parseFloat(store.get(key) || "");
+    if (g.level.classic) { store.set("hoverspeed.level", String(Math.min(LAST_CLASSIC, g.level.classic + 1))); if (classic) seedIn.value = store.get("hoverspeed.level") || seedIn.value; }
+    if (g.level.classic || g.level.name.startsWith("Sector")) {
+      const key = "hoverspeed.best." + (g.level.classic ? "classic" : "") + g.level.seed, prev = parseFloat(store.get(key) || "");
       if (!(prev <= g.finish)) { store.set(key, g.finish.toFixed(2)); best = isFinite(prev) ? `NEW BEST · WAS ${fmt(prev)}` : "FIRST CLEAR"; }
       else best = `BEST ${fmt(prev)}`;
     }
@@ -334,11 +409,11 @@ function setPause(p: boolean) {
   $("pause-info").textContent = net ? `Room ${net.code} — the game keeps running for everyone.` : "";
   $("p-invite").style.display = net ? "" : "none";
 }
-const nextLevel = (): Level => generateLevel(game && game.level.name.startsWith("Sector") ? game.level.seed + 1 : 1 + Math.floor(Math.random() * 9999));
+const nextLevel = (): Level => game?.level.classic ? classicLevel(game.level.classic + 1) : generateLevel(game && game.level.name.startsWith("Sector") ? game.level.seed + 1 : 1 + Math.floor(Math.random() * 9999));
 
 $("dice").onclick = () => { seedIn.value = String(1 + Math.floor(Math.random() * 9999)); customIn.checked = false; };
-$("solo").onclick = () => { unlockAudio(); store.set("hoverspeed.name", pilot()); store.set("hoverspeed.seed", String(seedValue())); status(""); startGame(chosenLevel(), 1); };
-$("coop").onclick = () => { unlockAudio(); store.set("hoverspeed.seed", String(seedValue())); void joinRoom(); };
+$("solo").onclick = () => { unlockAudio(); store.set("hoverspeed.name", pilot()); saveSeed(); status(""); startGame(chosenLevel(), 1); };
+$("coop").onclick = () => { unlockAudio(); saveSeed(); void joinRoom(); };
 $("edit").onclick = () => { unlockAudio(); openEditor(); };
 codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
 $("b-view").onclick = () => setWire(!wire);
@@ -356,6 +431,7 @@ $("w-next").onclick = () => switchLevel(nextLevel());
 $("w-again").onclick = () => { if (game) switchLevel(game.level); };
 $("w-quit").onclick = leave;
 
+holdButton($("jump"), "jump"); holdButton($("hyper"), "hyper");
 initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {
   unlockAudio();
   if (code === "KeyV" || code === "Tab") setWire(!wire);
@@ -399,16 +475,17 @@ function frame(now: number) {
   renderer.resize();
   if (raw < 0.25) renderer.perf(raw);
   let hit = 0, flash = 0;
+  let retro = 0; // classic level whose sky to show, if any
   let phase = 4.5 - 4.5 * Math.cos(clock * 0.05); // the menu drifts through the sunsets
 
   if (mode === "game" && game) {
     if (!paused || net) {
       // fixed-size substeps, so a slow device still runs the world in real time
-      const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false } : readControls();
+      const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false } : readControls();
       for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
     }
     game.draw(renderer);
-    phase = game.skyPhase;
+    phase = game.skyPhase; retro = game.level.classic ?? 0;
     hit = game.hitPulse; flash = game.flash;
     updateHud(game);
   } else if (mode === "editor" && editor) {
@@ -416,7 +493,7 @@ function frame(now: number) {
     phase = 0;
   } else {
     // attract mode: a slow drift through the sector the seed field describes
-    const seed = customIn.checked ? 0 : seedValue();
+    const seed = (classic ? "c" : "") + (!classic && customIn.checked ? 0 : seedValue());
     if (!attract || seed !== attractSeed) {
       attractSeed = seed;
       attract = buildWorld(chosenLevel());
@@ -426,10 +503,12 @@ function frame(now: number) {
     renderer.begin();
     renderer.setCamera({ eye: [sp.x + Math.sin(a * 3) * 4, 9 + Math.sin(clock * 0.21) * 3, sp.z - 22], target: [sp.x + Math.sin(a * 2) * 10, 12, sp.z + 60], up: [0, 1, 0], fov: 1.15, fogScale: 1 });
     drawFloaters(renderer, attract, clock);
+    if (l.tiles) drawTiles(renderer, l.tiles, clock);
+    retro = l.classic ?? 0;
     l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
     renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
   }
-  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: skyAt(phase) });
+  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
 }
 requestAnimationFrame(frame);
 

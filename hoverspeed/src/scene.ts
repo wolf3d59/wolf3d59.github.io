@@ -1,9 +1,10 @@
 // Shared scene pieces used by both the game and the editor: the static
 // level mesh (obstacles, ground grid, fence, health pads) and the markers.
 
-import { Vec3, TAU, model } from "./math.js";
+import { Vec3, TAU, model, rng } from "./math.js";
 import { Mesh } from "./mesh.js";
-import { GOAL_RADIUS, PAD_HALF, World } from "./level.js";
+import { GOAL_RADIUS, PAD_HALF, Tile, World } from "./level.js";
+import { TILE_HALF, colourGroup, classicSky } from "./classic.js";
 import { Renderer } from "./renderer.js";
 
 export const GOLD: Vec3 = [1.0, 0.82, 0.25];
@@ -24,10 +25,62 @@ export const padMesh = (() => {
   return m;
 })();
 
+export const GATE: Vec3 = [0.1, 0.95, 1.0];
+const ACID: Vec3 = [0.45, 1.0, 0.05], MUD: Vec3 = [0.5, 0.3, 0.12], PUSH: Vec3 = [1.0, 0.55, 0.1];
+
+const tileMeshes = (() => {
+  const S = TILE_HALF - 0.15;
+  const flat = (n: number, a0: number, rad: number, fill: Vec3, emis: number, edge: Vec3) => {
+    const m = new Mesh(); m.center = [0, -1, 0];
+    const p: Vec3[] = [];
+    for (let i = 0; i < n; i++) p.push([Math.sin(a0 + (i / n) * TAU) * rad, 0.04, Math.cos(a0 + (i / n) * TAU) * rad]);
+    m.poly(p, fill, emis, true, edge);
+    return m;
+  };
+  const acid = flat(6, 0, S, [0.12, 0.3, 0.02], 0.5, ACID), mud = flat(6, 0, S, [0.16, 0.09, 0.04], 0.4, MUD);
+  const push = flat(4, Math.PI / 4, S * 1.41, [0.12, 0.05, 0.01], 0.4, PUSH);
+  // teleporter: a tall hexagonal hoop standing across the way out
+  const gate = new Mesh();
+  for (let i = 0; i < 6; i++) for (const [r0, z] of [[3.5, -0.35], [3.5, 0.35], [2.9, 0]] as const) {
+    const at = (k: number): Vec3 => [Math.sin((k / 6) * TAU) * r0, 3.1 + Math.cos((k / 6) * TAU) * r0, z];
+    gate.line(at(i), at(i + 1), GATE);
+  }
+  for (const m of [acid, mud, push, gate]) for (let i = 9; i < m.lin.length; i += 10) m.lin[i] = 1;
+  return { acid, mud, push, gate };
+})();
+
+/** The moving parts of the arena floor. */
+export function drawTiles(r: Renderer, tiles: Tile[], t: number) {
+  for (const q of tiles) {
+    const fx = Math.sin(q.r), fz = Math.cos(q.r);
+    if (q.k === "push") {
+      // chevrons running the way it throws you
+      for (let i = 0; i < 2; i++) {
+        const f = (t * 1.6 + i * 0.5) % 1, d = (f - 0.5) * 6, a = Math.sin(f * Math.PI) * 1.4;
+        const P = (u: number, s: number): Vec3 => [q.x + fx * u - fz * s, 0.09, q.z + fz * u + fx * s];
+        r.line(P(d - 1.4, 2), P(d, 0), PUSH, a); r.line(P(d - 1.4, -2), P(d, 0), PUSH, a);
+      }
+    } else if (q.k === "gate") {
+      const a = 0.16 + 0.07 * Math.sin(t * 4 + q.x), s = 2.6;
+      r.addQuad([q.x - fz * s, 0.3, q.z + fx * s], [q.x + fz * s, 0.3, q.z - fx * s], [q.x + fz * s, 5.7, q.z - fx * s], [q.x - fz * s, 5.7, q.z + fx * s], GATE, a);
+      r.sprite(q.x, 3.1, q.z, 1.2 + 0.3 * Math.sin(t * 6), GATE, 0.14);
+    } else if (q.k === "acid" && Math.random() < 0.25) {
+      const x = q.x + (Math.random() - 0.5) * 6, z = q.z + (Math.random() - 0.5) * 6;
+      r.sprite(x, 0.3, z, 0.18, ACID, 0.7);
+    }
+  }
+}
+
 export function buildStatic(w: World, withPads = true): Mesh {
   const m = new Mesh();
   const H = w.level.half;
   for (const o of w.obstacles) m.append(o.built.mesh, model(o.spec.x, 0, o.spec.z, o.spec.r, 0, 0, o.spec.s));
+
+  if (w.level.classic) {
+    classicGround(m, w.level.classic, H);
+    for (const t of w.level.tiles ?? []) m.append(tileMeshes[t.k], model(t.x, 0, t.z, t.r));
+    return m;
+  }
 
   // ground grid
   const g: Vec3 = [0.2, 0.07, 0.3];
@@ -52,11 +105,29 @@ export function buildStatic(w: World, withPads = true): Mesh {
   return m;
 }
 
+/** Bare black ground with a scatter of specks for a sense of speed, and a low border. */
+function classicGround(m: Mesh, n: number, H: number) {
+  const hz = classicSky(n).hz, r = rng(n * 31 + colourGroup(n)), dim: Vec3 = [0.12, 0.42, 0.16];
+  const step = 9;
+  for (let x = -H + step / 2; x < H; x += step) for (let z = -H + step / 2; z < H; z += step) {
+    const px = x + (r() - 0.5) * step, pz = z + (r() - 0.5) * step;
+    m.lin.push(px - 0.12, 0.02, pz, px + 0.12, 0.02, pz, dim[0], dim[1], dim[2], 1);
+    m.lin.push(px, 0.02, pz - 0.12, px, 0.02, pz + 0.12, dim[0], dim[1], dim[2], 1);
+  }
+  const e: Vec3 = [hz[0] * 0.9 + 0.1, hz[1] * 0.9 + 0.1, hz[2] * 0.9 + 0.1], c = [[-H, -H], [H, -H], [H, H], [-H, H]];
+  for (let i = 0; i < 4; i++) for (const y of [0.05, 1.2]) m.lin.push(c[i][0], y, c[i][1], c[(i + 1) % 4][0], y, c[(i + 1) % 4][1], e[0], e[1], e[2], 1);
+}
+
 export function drawFloaters(r: Renderer, w: World, t: number) {
   for (const o of w.obstacles) {
     const f = o.built.floater;
     if (!f) continue;
     const s = o.spec.s;
+    if (f.wheel !== undefined) {
+      const d = f.wheel * s;
+      r.mesh(f.mesh, model(o.spec.x + Math.sin(o.spec.r) * d, f.y * s, o.spec.z + Math.cos(o.spec.r) * d, o.spec.r, 0, t * f.spin + o.spec.x, s));
+      continue;
+    }
     r.mesh(f.mesh, model(o.spec.x, (f.y + Math.sin(t * 1.3 + o.spec.v) * 0.8) * s, o.spec.z, t * f.spin + o.spec.r, 0, 0, s));
   }
 }

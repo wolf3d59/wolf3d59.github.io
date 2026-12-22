@@ -1,6 +1,6 @@
 // Keyboard + touch (floating stick on the left; fire button and strafe rocker on the right).
 
-export interface Controls { thrust: number; turn: number; strafe: number; fire: boolean }
+export interface Controls { thrust: number; turn: number; strafe: number; fire: boolean; jump: boolean; hyper: boolean }
 
 const keys = new Set<string>();
 let stickId = -1, stickX = 0, stickY = 0, ox = 0, oy = 0;
@@ -12,6 +12,7 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab"].includes(e.code)) e.preventDefault();
     if (!e.repeat) onKey(e.code);
+    if (!e.repeat) for (const w of ["jump", "hyper"] as const) if (KEYS[w].includes(e.code)) tapped[w] = true;
     keys.add(e.code);
   });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
@@ -75,8 +76,18 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
   strafeEl.addEventListener("pointermove", (e) => { if (e.pointerId === strafeId) aim(e); });
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) strafeEl.addEventListener(t, (e) => { if (e.pointerId === strafeId) dropStrafe(); });
 
-  releaseInput = () => { keys.clear(); dropStick(); dropFire(); dropStrafe(); };
+  releaseInput = () => { keys.clear(); held.jump = held.hyper = tapped.jump = tapped.hyper = false; dropStick(); dropFire(); dropStrafe(); };
   window.addEventListener("blur", () => releaseInput());
+}
+
+const held = { jump: false, hyper: false };
+/** Presses since the last read, so a tap shorter than a frame still counts. */
+const tapped = { jump: false, hyper: false };
+const KEYS = { jump: ["KeyJ", "ShiftLeft", "ShiftRight"], hyper: ["KeyH", "Backspace"] };
+/** A touch button that counts as held while a finger is on it. */
+export function holdButton(el: HTMLElement, what: keyof typeof held) {
+  el.addEventListener("pointerdown", (e) => { held[what] = tapped[what] = true; el.classList.add("on"); capture(el, e.pointerId); e.preventDefault(); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) el.addEventListener(t, () => { held[what] = false; el.classList.remove("on"); });
 }
 
 const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* finger already lifted */ } };
@@ -100,5 +111,7 @@ export function readControls(): Controls {
   let turn = k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft");
   const strafe = strafeTouch || k("KeyE") - k("KeyQ");
   if (stickId !== -1) ({ thrust, turn } = stick());
-  return { thrust, turn, strafe, fire: fireTouch || keys.has("Space") };
+  const jump = held.jump || tapped.jump || !!k(...KEYS.jump), hyper = held.hyper || tapped.hyper || !!k(...KEYS.hyper);
+  tapped.jump = tapped.hyper = false;
+  return { thrust, turn, strafe, fire: fireTouch || keys.has("Space"), jump, hyper };
 }

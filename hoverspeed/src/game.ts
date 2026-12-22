@@ -5,10 +5,11 @@
 import { SECTION_SECONDS } from "./sky.js";
 import { Vec3, TAU, angDiff, clamp, model, project } from "./math.js";
 import { ENEMY_RED, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
-import { GOAL_RADIUS, Level, NAV_FAR, Nav, PAD_HALF, World, blocked, buildNav, buildWorld, clearLine, navDist, navField, navSteer, resolveCircle } from "./level.js";
+import { GOAL_RADIUS, Level, NAV_FAR, Nav, Pt, PAD_HALF, World, blocked, buildNav, buildWorld, clearLine, navDist, navField, navSteer, resolveCircle } from "./level.js";
 import { Camera, Renderer } from "./renderer.js";
 import { Fx } from "./fx.js";
-import { GOLD, HEAL, buildStatic, drawFloaters, drawGoal, padMesh } from "./scene.js";
+import { GATE, GOLD, HEAL, buildStatic, drawFloaters, drawGoal, drawTiles, padMesh } from "./scene.js";
+import * as C from "./classic.js";
 import { Controls } from "./input.js";
 import { Net } from "./net.js";
 import { sfx } from "./audio.js";
@@ -32,7 +33,7 @@ export const PAD_AMMO = 10, PAD_HULL = 25;
 const GREEN: Vec3 = [0.25, 1.0, 0.3];
 const EBOLT: Vec3 = [1.0, 0.4, 0.15];
 
-interface Body { x: number; z: number; vx: number; vz: number; yaw: number; roll: number; pitch: number; thr: number }
+interface Body { x: number; z: number; vx: number; vz: number; yaw: number; roll: number; pitch: number; thr: number; /** height above the ground, in a jump */ y?: number }
 
 interface Remote extends Body {
   id: number; name: string; hp: number; alive: boolean;
@@ -45,6 +46,8 @@ interface Enemy extends Body {
   elite: boolean;
   /** Seconds left of hunting the target after losing sight of it. */
   alert: number; sees: boolean;
+  /** Classic: how many more times it comes back. */
+  returns: number;
   tx: number; tz: number; tyaw: number;
 }
 interface Bolt { x: number; z: number; dx: number; dz: number; yaw: number; speed: number; life: number; enemy: boolean; mine: boolean; owner: number }
@@ -53,6 +56,8 @@ const greenBolt = boltMesh(GREEN);
 const redBolt = boltMesh(EBOLT);
 const enemyMesh = shipMesh(ENEMY_RED);
 const eliteMesh = shipMesh([0.02, 0.02, 0.03], ELITE_GREEN);
+const MEAN_ORANGE: Vec3 = [1.0, 0.55, 0.08];
+const meanMesh = shipMesh(MEAN_ORANGE);
 const teal: Mesh[] = TEALS.map((c) => shipMesh(c));
 
 export class Game {
@@ -71,6 +76,11 @@ export class Game {
   collected: boolean[];
   /** Supply tiles already absorbed (by anyone). */
   padsTaken: boolean[];
+  /** Where the tiles are now: classic recharges move on each time they are used. */
+  pads: Pt[];
+  private padUses: number[];
+  /** Classic mode only: the rules of this level and what my craft has going on. */
+  classic: { rules: C.RobotRules; speed: number; energy: number; air: number; held: boolean; repair: number; gate: number; acid: number } | null = null;
   elapsed = 0;
   /** time-of-day section this level began in, and where the sky is now */
   sky0 = 0;
@@ -88,19 +98,25 @@ export class Game {
   private staticDirty = true;
   onToast: (text: string, color?: string) => void = () => {};
 
-  constructor(public level: Level, public net: Net | null, public name: string, public gen: number, loadout: Loadout = { ammo: 2, speed: 2, armor: 2 }) {
+  constructor(public level: Level, public net: Net | null, public name: string, public gen: number, loadout: Loadout = { ammo: 2, speed: 2, armor: 2 }, vehicle: C.Vehicle = C.VEHICLES[0]) {
     const lv = (v: number) => clamp(Math.round(v) || 2, 1, 4);
     this.maxAmmo = AMMO_FOR[lv(loadout.ammo)]; this.accel = ACCEL * SPEED_FOR[lv(loadout.speed)]; this.maxHp = HULL_FOR[lv(loadout.armor)];
+    if (level.classic) {
+      this.classic = { rules: C.robotRules(level.classic), speed: C.vehicleSpeed(vehicle), energy: C.ENERGY, air: 0, held: false, repair: 0, gate: -1, acid: 0 };
+      this.maxAmmo = vehicle.ammo * C.ROUNDS_PER_AMMO; this.maxHp = vehicle.shields;
+    }
     this.world = buildWorld(level);
     this.myId = net ? net.selfId : 0;
     this.collected = level.goals.map(() => false);
     this.padsTaken = level.pads.map(() => false);
+    this.pads = level.pads.map((p) => ({ ...p })); this.padUses = level.pads.map(() => 0);
     this.me = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, roll: 0, pitch: 0, thr: 0, hp: this.maxHp, alive: true, respawn: 0, safe: 0, cd: 0, ammo: this.maxAmmo };
     this.spawnMe();
     this.camYaw = this.me.yaw; this.camX = this.me.x; this.camZ = this.me.z;
+    const rules = this.classic?.rules, isElite = (i: number) => rules ? i >= level.enemies.length - rules.mean : i % 4 === 3;
     this.enemies = level.enemies.map((h, i) => ({
       x: h.x, z: h.z, vx: 0, vz: 0, yaw: (i * 2.4) % TAU, roll: 0, pitch: 0, thr: 0,
-      hp: i % 4 === 3 ? 2 : 1, elite: i % 4 === 3, alert: 0, sees: false, alive: true, respawn: 0, home: h, wx: h.x, wz: h.z, wt: 0, think: Math.random() * 0.3, target: -1, cd: 1 + Math.random(), flash: 0,
+      hp: rules ? rules.hits[isElite(i) ? 1 : 0] : isElite(i) ? 2 : 1, elite: isElite(i), returns: rules ? rules.returns[isElite(i) ? 1 : 0] : 0, alert: 0, sees: false, alive: true, respawn: 0, home: h, wx: h.x, wz: h.z, wt: 0, think: Math.random() * 0.3, target: -1, cd: 1 + Math.random(), flash: 0,
       tx: h.x, tz: h.z, tyaw: 0,
     }));
   }
@@ -108,7 +124,17 @@ export class Game {
   get isHost() { return !this.net || this.net.isHost(); }
   get mask() { let m = 0; this.collected.forEach((c, i) => { if (c) m |= 1 << i; }); return m; }
   /** Absorbed tiles as a string of 0/1, for syncing. */
-  get padBits() { return this.padsTaken.map((t) => (t ? "1" : "0")).join(""); }
+  get padBits() { return this.classic ? this.padUses.map((n) => (n % 36).toString(36)).join("") : this.padsTaken.map((t) => (t ? "1" : "0")).join(""); }
+  /** Catch up with someone else's tiles. */
+  syncPads(bits: string, quiet = false) {
+    for (let i = 0; i < this.pads.length && i < bits.length; i++) {
+      if (!this.classic) { if (bits[i] === "1") { if (quiet) this.padsTaken[i] = true; else this.takePad(i, false); } continue; }
+      const n = parseInt(bits[i], 36), behind = (((n - this.padUses[i]) % 36) + 36) % 36;
+      if (behind > 0 && behind < 18) { this.padUses[i] += behind - 1; this.takePad(i, false, quiet); }
+    }
+  }
+  private enemyMesh(e: Enemy) { return !e.elite ? enemyMesh : this.classic ? meanMesh : eliteMesh; }
+  private enemyCol(e: Enemy) { return !e.elite ? ENEMY_RED : this.classic ? MEAN_ORANGE : ELITE_GREEN; }
   get goalsLeft() { return this.collected.filter((c) => !c).length; }
 
   private spawnMe() {
@@ -116,7 +142,8 @@ export class Game {
     m.x = s.x + ((this.myId % 3) - 1) * 5; m.z = s.z - Math.floor(this.myId / 3) * 7;
     const fix = resolveCircle(this.world, m.x, m.z, SHIP_R);
     m.x = fix.x; m.z = fix.z;
-    m.vx = m.vz = 0; m.yaw = 0; m.hp = this.maxHp; m.ammo = this.maxAmmo; m.alive = true; m.safe = 2.5;
+    m.vx = m.vz = 0; m.yaw = 0; m.hp = this.maxHp; m.ammo = this.maxAmmo; m.alive = true; m.safe = 2.5; m.y = 0;
+    if (this.classic) Object.assign(this.classic, { energy: C.ENERGY, air: 0, repair: 0, gate: -1, acid: 0 });
   }
 
   // -------------------------------------------------------------------------
@@ -146,14 +173,14 @@ export class Game {
   }
 
   private fire(x: number, z: number, yaw: number, enemy: boolean, mine: boolean, owner = -1) {
-    this.bolts.push({ owner, x, z, yaw, dx: Math.sin(yaw), dz: Math.cos(yaw), speed: enemy ? EBOLT_SPEED : BOLT_SPEED, life: enemy ? EBOLT_LIFE : BOLT_LIFE, enemy, mine });
+    this.bolts.push({ owner, x, z, yaw, dx: Math.sin(yaw), dz: Math.cos(yaw), speed: this.classic ? C.SHOT_SPEED : enemy ? EBOLT_SPEED : BOLT_SPEED, life: this.classic ? C.SHOT_LIFE : enemy ? EBOLT_LIFE : BOLT_LIFE, enemy, mine });
     const d = Math.hypot(x - this.me.x, z - this.me.z), vol = clamp(1 - d / 150, 0, 1);
     if (vol > 0.02) (enemy ? sfx.enemyShoot : sfx.shoot)(mine ? 1 : vol * 0.7);
     this.fx.burst(x, 1.2, z, enemy ? EBOLT : GREEN, 3, 6);
   }
 
   private shipMatrix(b: Body, phase: number) {
-    return model(b.x, 0.6 + Math.sin(this.t * 2.6 + phase) * 0.1, b.z, b.yaw, b.pitch, b.roll);
+    return model(b.x, (b.y ?? 0) + 0.6 + Math.sin(this.t * 2.6 + phase) * 0.1, b.z, b.yaw, b.pitch, b.roll);
   }
 
   private boom(x: number, z: number, big: number) {
@@ -165,8 +192,8 @@ export class Game {
 
   private derezEnemy(e: Enemy) {
     if (!e.alive) return;
-    e.alive = false; e.respawn = ENEMY_RESPAWN;
-    this.fx.derez(e.elite ? eliteMesh : enemyMesh, this.shipMatrix(e, 0), e.elite ? ELITE_GREEN : ENEMY_RED, "explode", e.vx, e.vz);
+    e.alive = false; e.respawn = this.classic ? 8 : ENEMY_RESPAWN;
+    this.fx.derez(this.enemyMesh(e), this.shipMatrix(e, 0), this.enemyCol(e), "explode", e.vx, e.vz);
     this.boom(e.x, e.z, 0.8);
   }
 
@@ -186,14 +213,17 @@ export class Game {
     this.onToast("DEREZZED", "#ff5a4a");
   }
 
-  private takePad(i: number, mine: boolean) {
-    if (i < 0 || i >= this.padsTaken.length || this.padsTaken[i]) return;
-    this.padsTaken[i] = true;
-    const p = this.level.pads[i];
+  private takePad(i: number, mine: boolean, quiet = false) {
+    if (!Number.isInteger(i) || i < 0 || i >= this.padsTaken.length || this.padsTaken[i]) return;
+    const p = this.pads[i];
+    if (this.classic) this.pads[i] = C.rechargeSpot(this.world, i, ++this.padUses[i]);
+    else this.padsTaken[i] = true;
+    if (quiet) return;
+    if (this.classic) this.fx.ring(this.pads[i].x, this.pads[i].z, HEAL, 8, 0.8);
     this.fx.burst(p.x, 0.5, p.z, HEAL, 40, 16, 0.8);
     this.fx.ring(p.x, p.z, HEAL, 12, 0.6);
     this.fx.column(p.x, p.z, HEAL, 0.5, 18, 2.5);
-    if (mine) { sfx.pickup(); this.onToast(`+${PAD_AMMO} AMMO  +${PAD_HULL} HULL`, "#4dff5a"); }
+    if (mine) { sfx.pickup(); this.onToast(`+${PAD_AMMO} AMMO  +${this.classic ? "1 SHIELD" : PAD_HULL + " HULL"}`, "#4dff5a"); }
   }
 
   private collect(i: number, t: number, mine: boolean) {
@@ -222,7 +252,7 @@ export class Game {
       this.me.alive = false;
     }
     for (const p of this.remotes.values()) if (p.alive) { this.derezRemote(p, "ascend"); p.alive = false; }
-    for (const e of this.enemies) if (e.alive) { e.alive = false; this.fx.derez(e.elite ? eliteMesh : enemyMesh, this.shipMatrix(e, 0), e.elite ? ELITE_GREEN : ENEMY_RED, "explode"); }
+    for (const e of this.enemies) if (e.alive) { e.alive = false; this.fx.derez(this.enemyMesh(e), this.shipMatrix(e, 0), this.enemyCol(e), "explode"); }
     this.bolts = [];
   }
 
@@ -249,7 +279,10 @@ export class Game {
         for (let i = 0; i < this.collected.length; i++) if (mask & (1 << i)) this.collect(i, n(m[10]), false);
         if (this.net && from === this.net.hostId() && !this.won && Math.abs(n(m[10]) - this.elapsed) > 0.35) this.elapsed = n(m[10]);
         if (n(m[12]) > 0 && this.won) this.finish = Math.min(this.finish, n(m[12]));
-        if (typeof m[13] === "string") for (let i = 0; i < this.padsTaken.length; i++) if (m[13][i] === "1") this.takePad(i, false);
+        if (typeof m[13] === "string") this.syncPads(m[13]);
+        p.y = clamp(n(m[14]), 0, 20);
+        // through a gate or hyperspace: appear there instead of streaking across
+        if (this.classic && Math.hypot(p.tx - p.x, p.tz - p.z) > 30) { p.x = p.tx; p.z = p.tz; p.yaw = p.tyaw; this.fx.ring(p.x, p.z, GATE, 10, 0.6); }
         break;
       }
       case "e": {
@@ -258,7 +291,7 @@ export class Game {
           const e = this.enemies[i];
           if (!e || !Array.isArray(s)) return;
           e.tx = n(s[0]); e.tz = n(s[1]); e.tyaw = n(s[2]); e.hp = n(s[3]);
-          if (e.hp > 0 && !e.alive && !this.won) { e.alive = true; e.x = e.tx; e.z = e.tz; e.yaw = e.tyaw; this.fx.ring(e.x, e.z, e.elite ? ELITE_GREEN : ENEMY_RED, 10, 0.6); }
+          if (e.hp > 0 && !e.alive && !this.won) { e.alive = true; e.x = e.tx; e.z = e.tz; e.yaw = e.tyaw; this.fx.ring(e.x, e.z, this.enemyCol(e), 10, 0.6); }
           else if (e.hp <= 0 && e.alive) this.derezEnemy(e);
         });
         break;
@@ -266,7 +299,7 @@ export class Game {
       case "f": if (m[1] === this.gen && !this.won) this.fire(n(m[2]), n(m[3]), n(m[4]), false, false, from); break;
       case "ef": if (m[1] === this.gen && !this.won && !this.isHost) { this.fire(n(m[2]), n(m[3]), n(m[4]), true, false); const e = this.enemies[n(m[5])]; if (e) e.flash = 0.15; } break;
       case "g": if (m[1] === this.gen) this.collect(n(m[2]), n(m[3]), false); break;
-      case "p": if (m[1] === this.gen) this.takePad(n(m[2]), false); break;
+      case "p": if (m[1] === this.gen && (!this.classic || m[3] === this.padUses[n(m[2])])) this.takePad(n(m[2]), false); break;
       case "d": { const p = this.remotes.get(from); if (p && p.alive) { this.derezRemote(p, "explode"); p.alive = false; } break; }
       case "ek": { const e = this.enemies[n(m[2])]; if (m[1] === this.gen && e) this.derezEnemy(e); break; }
     }
@@ -292,12 +325,12 @@ export class Game {
 
     // --- my craft
     if (m.alive) {
-      const bump = this.stepBody(m, c.thrust, c.turn, c.strafe, this.accel, dt);
+      const bump = this.classic ? this.driveClassic(c, dt) : this.stepBody(m, c.thrust, c.turn, c.strafe, this.accel, dt);
       if (bump > 8) { this.shake = Math.max(this.shake, Math.min(0.6, bump / 60)); sfx.thud(Math.min(1, bump / 30)); this.fx.burst(m.x, 1, m.z, [1, 0.8, 0.5], 6, 10); }
       m.safe = Math.max(0, m.safe - dt);
       m.cd -= dt;
-      if (c.fire && m.cd <= 0) {
-        m.cd = FIRE_CD;
+      if (m.alive && c.fire && m.cd <= 0 && (m.y ?? 0) < 1) {
+        m.cd = this.classic ? C.FIRE_EVERY : FIRE_CD;
         if (m.ammo >= 1) {
           m.ammo -= 1;
           const x = m.x + Math.sin(m.yaw) * 3.4, z = m.z + Math.cos(m.yaw) * 3.4;
@@ -305,17 +338,18 @@ export class Game {
           this.net?.sure(["f", this.gen, +x.toFixed(2), +z.toFixed(2), +m.yaw.toFixed(3)]);
         } else sfx.dry();
       }
-      for (let i = 0; i < this.level.pads.length; i++) {
-        const p = this.level.pads[i];
+      const padHalf = this.classic ? C.RECHARGE_HALF : PAD_HALF;
+      for (let i = 0; m.alive && i < this.pads.length; i++) {
+        const p = this.pads[i];
         // absorbed on touch, but only if it would do some good
-        if (this.padsTaken[i] || Math.abs(m.x - p.x) > PAD_HALF || Math.abs(m.z - p.z) > PAD_HALF) continue;
+        if (this.padsTaken[i] || Math.abs(m.x - p.x) > padHalf || Math.abs(m.z - p.z) > padHalf) continue;
         if (m.hp >= this.maxHp && m.ammo >= this.maxAmmo) continue;
-        m.hp = Math.min(this.maxHp, m.hp + PAD_HULL);
+        m.hp = Math.min(this.maxHp, m.hp + (this.classic ? 1 : PAD_HULL));
         m.ammo = Math.min(this.maxAmmo, m.ammo + PAD_AMMO);
-        this.net?.sure(["p", this.gen, i]);
+        this.net?.sure(["p", this.gen, i, this.padUses[i]]);
         this.takePad(i, true);
       }
-      for (let i = 0; i < this.level.goals.length; i++) {
+      for (let i = 0; m.alive && i < this.level.goals.length; i++) {
         const g = this.level.goals[i];
         if (!this.collected[i] && Math.hypot(m.x - g.x, m.z - g.z) < GOAL_RADIUS + 1) {
           const at = +this.elapsed.toFixed(2);
@@ -347,7 +381,7 @@ export class Game {
     for (const [id, p] of this.remotes) if (p.seen > 8) { void p; this.dropRemote(id); }
 
     // --- enemies
-    if (this.isHost) this.runEnemies(dt);
+    if (this.isHost) (this.classic ? this.runRobots(dt) : this.runEnemies(dt));
     else for (const e of this.enemies) {
       if (!e.alive) continue;
       const k = Math.min(1, dt * 8), ox = e.x, oz = e.z;
@@ -357,7 +391,7 @@ export class Game {
       e.yaw += turn * k;
       e.thr = clamp(Math.hypot(e.vx, e.vz) / 25, 0, 1);
     }
-    for (const e of this.enemies) { e.flash = Math.max(0, e.flash - dt); if (e.alive) this.thrusterTrail(e, e.elite ? ELITE_GREEN : [1, 0.5, 0.2], dt); }
+    for (const e of this.enemies) { e.flash = Math.max(0, e.flash - dt); if (e.alive) this.thrusterTrail(e, e.elite ? this.enemyCol(e) : [1, 0.5, 0.2], dt); }
 
     // --- bolts
     for (const b of this.bolts) {
@@ -365,21 +399,21 @@ export class Game {
       const step = b.speed * dt, n = Math.max(1, Math.ceil(step / 1.5));
       for (let i = 0; i < n && b.life > 0; i++) {
         b.x += (b.dx * step) / n; b.z += (b.dz * step) / n;
-        if (blocked(w, b.x, b.z, 0.45)) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, b.enemy ? EBOLT : GREEN, 10, 12); break; }
+        if (blocked(w, b.x, b.z, 0.45, false, true)) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, b.enemy ? EBOLT : GREEN, 10, 12); break; }
         if (b.enemy) {
-          if (m.alive && Math.hypot(b.x - m.x, b.z - m.z) < 2.3) {
+          if (m.alive && (m.y ?? 0) < 2 && Math.hypot(b.x - m.x, b.z - m.z) < 2.3) {
             b.life = 0;
             this.fx.burst(b.x, 1.3, b.z, EBOLT, 18, 16);
             if (m.safe <= 0) {
-              m.hp -= EBOLT_DMG;
+              m.hp -= this.classic ? 1 : EBOLT_DMG;
               this.hitPulse = 1; this.shake = Math.max(this.shake, 0.8);
               m.vx += b.dx * 9; m.vz += b.dz * 9;
               sfx.hit();
-              if (m.hp <= 0) this.die();
+              if (this.classic ? m.hp < 0 : m.hp <= 0) this.die(); // classic: the last hit is the one after the shields run out
             }
             break;
           }
-          for (const p of this.remotes.values()) if (p.alive && Math.hypot(b.x - p.x, b.z - p.z) < 2.3) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, EBOLT, 14, 14); break; }
+          for (const p of this.remotes.values()) if (p.alive && (p.y ?? 0) < 2 && Math.hypot(b.x - p.x, b.z - p.z) < 2.3) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, EBOLT, 14, 14); break; }
         } else {
           for (let ei = 0; ei < this.enemies.length; ei++) {
             const e = this.enemies[ei];
@@ -410,7 +444,7 @@ export class Game {
       if ((this.sendS -= dt) <= 0) {
         this.sendS = 1 / 15;
         const r1 = (v: number) => Math.round(v * 10) / 10;
-        this.net.fast(["s", this.gen, r1(m.x), r1(m.z), +m.yaw.toFixed(3), r1(m.vx), r1(m.vz), Math.round(m.hp), m.alive ? 1 : 0, this.mask, +this.elapsed.toFixed(2), this.name, this.won ? this.finish : 0, this.padBits]);
+        this.net.fast(["s", this.gen, r1(m.x), r1(m.z), +m.yaw.toFixed(3), r1(m.vx), r1(m.vz), Math.round(m.hp), m.alive ? 1 : 0, this.mask, +this.elapsed.toFixed(2), this.name, this.won ? this.finish : 0, this.padBits, r1(m.y ?? 0)]);
       }
       if (this.isHost && (this.sendE -= dt) <= 0) {
         this.sendE = 0.1;
@@ -419,10 +453,167 @@ export class Game {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // classic mode
+  // -------------------------------------------------------------------------
+
+  /** No drift and no strafe: full speed at once, a slow steady turn, and the things the floor does. */
+  private driveClassic(c: Controls, dt: number): number {
+    const m = this.me, k = this.classic!, w = this.world;
+    m.yaw -= c.turn * C.TURN_RATE * dt;
+    let sp = clamp(c.thrust, -1, 1) * k.speed;
+    k.energy = Math.min(C.ENERGY, k.energy + C.ENERGY_RATE * dt);
+    k.repair += dt;
+    if (k.repair >= C.REPAIR_EVERY) { k.repair = 0; if (m.hp < this.maxHp) { m.hp++; sfx.heal(); } }
+
+    // jump: over shots, rails and bad ground, but not over solids
+    const press = (c.jump || c.hyper) && !k.held;
+    k.held = c.jump || c.hyper;
+    if (k.air > 0) k.air = Math.max(0, k.air - dt);
+    else if (press && c.jump && !c.hyper) {
+      if (k.energy >= C.JUMP_COST) { k.energy -= C.JUMP_COST; k.air = C.JUMP_TIME; sfx.jump(); this.fx.ring(m.x, m.z, [0.5, 1, 1], 6, 0.4); }
+      else sfx.dry();
+    }
+    const f = k.air / C.JUMP_TIME;
+    m.y = 4 * f * (1 - f) * C.JUMP_HEIGHT;
+    const grounded = m.y < 1.2;
+
+    if (press && c.hyper) {
+      if (k.energy < C.JUMP_COST) sfx.dry();
+      else {
+        const full = k.energy / C.ENERGY;
+        k.energy = 0; k.air = 0; m.y = 0;
+        const to = C.openSpot(w, Math.random, this.enemies.filter((e) => e.alive), 50);
+        this.warp(to.x, to.z, Math.atan2(-to.x, -to.z));
+        // only a full charge is a safe one
+        if (full < 0.99 && Math.random() < (1 - full) * 0.5) { this.die(); return 0; }
+        m.safe = Math.max(m.safe, 0.6);
+      }
+    }
+
+    let px = 0, pz = 0, onAcid = false, atGate = false;
+    if (grounded) for (let i = 0; i < (this.level.tiles?.length ?? 0); i++) {
+      const t = this.level.tiles![i], dx = m.x - t.x, dz = m.z - t.z;
+      if (t.k === "gate") {
+        if (Math.hypot(dx, dz) > C.GATE_RADIUS) continue;
+        atGate = true;
+        if (k.gate >= 0) continue; // still standing where the last one let me out
+        const gates = this.level.tiles!.map((q, j) => (q.k === "gate" ? j : -1)).filter((j) => j >= 0);
+        if (gates.length < 2) continue;
+        k.gate = gates[(gates.indexOf(i) + 1) % gates.length];
+        const g = this.level.tiles![k.gate];
+        this.warp(g.x, g.z, g.r);
+        return 0;
+      }
+      if (Math.abs(dx) > C.TILE_HALF || Math.abs(dz) > C.TILE_HALF) continue;
+      if (t.k === "mud") sp *= C.MUD_FACTOR;
+      else if (t.k === "push") { px = Math.sin(t.r) * C.PUSH_SPEED; pz = Math.cos(t.r) * C.PUSH_SPEED; }
+      else onAcid = true;
+    }
+    if (!atGate) k.gate = -1;
+    if (onAcid) {
+      if ((k.acid -= dt) <= 0) {
+        k.acid = C.ACID_EVERY;
+        if (m.safe <= 0) {
+          m.hp--; this.hitPulse = Math.max(this.hitPulse, 0.6); sfx.hit();
+          this.fx.burst(m.x, 0.6, m.z, [0.45, 1, 0.05], 20, 12);
+          if (m.hp < 0) { this.die(); return 0; }
+        }
+      }
+    } else k.acid = Math.min(k.acid, 0.15);
+
+    // a touch of easing so starts and stops do not look like glitches
+    const e = 1 - Math.exp(-dt / 0.06), tx = Math.sin(m.yaw) * sp + px, tz = Math.cos(m.yaw) * sp + pz;
+    m.vx += (tx - m.vx) * e; m.vz += (tz - m.vz) * e;
+    const ox = m.x, oz = m.z, res = resolveCircle(w, m.x + m.vx * dt, m.z + m.vz * dt, SHIP_R, !grounded);
+    m.x = res.x; m.z = res.z;
+    if (res.hit && dt > 1e-4) { m.vx = (m.x - ox) / dt; m.vz = (m.z - oz) / dt; }
+    m.pitch += ((k.air > 0 ? (0.5 - f) * 0.5 : -c.thrust * 0.03) - m.pitch) * Math.min(1, dt * 8);
+    m.thr += (Math.max(0, c.thrust) - m.thr) * Math.min(1, dt * 8);
+    return 0;
+  }
+
+  /** Put my craft somewhere else, with the flash that goes with it. */
+  private warp(x: number, z: number, yaw: number) {
+    const m = this.me;
+    this.fx.ring(m.x, m.z, GATE, 12, 0.6);
+    m.x = x; m.z = z; m.yaw = yaw; m.vx = m.vz = 0;
+    this.camYaw = yaw; this.camX = x; this.camZ = z;
+    this.fx.ring(x, z, GATE, 16, 0.8);
+    this.fx.column(x, z, GATE, 0.5, 30, 2);
+    this.flash = Math.max(this.flash, 0.35);
+    sfx.warp();
+  }
+
+  /**
+   * Classic robots (host only): they always know where the nearest craft is,
+   * trundle toward it, stop at close quarters, back away when crowded, and
+   * fire on a long count that shortens as they close in and as levels go by.
+   */
+  private runRobots(dt: number) {
+    const w = this.world, m = this.me, R = this.classic!.rules, nav = (this.nav ??= buildNav(w));
+    const targets: { id: number; x: number; z: number; vx: number; vz: number }[] = [];
+    if (m.alive) targets.push({ id: this.myId, x: m.x, z: m.z, vx: m.vx, vz: m.vz });
+    for (const p of this.remotes.values()) if (p.alive) targets.push({ id: p.id, x: p.x, z: p.z, vx: p.vx, vz: p.vz });
+    for (const t of targets) {
+      let fd = this.fields.get(t.id);
+      if (!fd) this.fields.set(t.id, (fd = { f: new Uint16Array(nav.n * nav.n), age: 1e9 }));
+      if ((fd.age += dt) > 0.45) { fd.age = Math.random() * 0.1; navField(nav, t.x, t.z, fd.f); }
+    }
+    const kind = (e: Enemy) => (e.elite ? 1 : 0);
+    this.enemies.forEach((e, ei) => {
+      if (!e.alive) {
+        if (this.won || e.returns <= 0) return;
+        if ((e.respawn -= dt) > 0) return;
+        const p = C.openSpot(w, Math.random, targets, 80);
+        e.returns--; e.alive = true; e.hp = R.hits[kind(e)]; e.x = p.x; e.z = p.z; e.vx = e.vz = 0; e.cd = 2.5;
+        this.fx.ring(e.x, e.z, this.enemyCol(e), 10, 0.6);
+        return;
+      }
+      e.cd -= dt; e.think -= dt;
+      let t: (typeof targets)[number] | undefined, d = 1e9;
+      for (const q of targets) { const l = Math.hypot(q.x - e.x, q.z - e.z); if (l < d) { d = l; t = q; } }
+      if (e.think <= 0) { e.think = 0.25; e.sees = !!t && clearLine(w, e.x, e.z, t.x, t.z); }
+      let gx = e.wx, gz = e.wz, sp = R.speed[kind(e)];
+      if (t) {
+        gx = t.x; gz = t.z;
+        if (e.sees && e.elite) { const lead = d / C.SHOT_SPEED; gx += t.vx * lead; gz += t.vz * lead; } // the mean ones aim ahead
+        // straight at it when the ground between is open, else by the shortest way round
+        const direct = e.sees && !blocked(w, e.x + Math.sin(e.yaw) * 5, e.z + Math.cos(e.yaw) * 5, 1.9);
+        if (!direct) { const p = navSteer(nav, this.fields.get(t.id)!.f, e.x, e.z); if (p && !(e.sees && d < C.ROBOT_HOLD * 2)) { gx = p.x; gz = p.z; } }
+      } else {
+        if (Math.hypot(gx - e.x, gz - e.z) < 6 || (e.wt -= dt) <= 0) { const p = C.openSpot(w, Math.random, [], 0); e.wx = p.x; e.wz = p.z; e.wt = 12; }
+        const l = blocked(w, e.x + Math.sin(e.yaw) * 6, e.z + Math.cos(e.yaw) * 6, 1.8);
+        if (l) { gx = e.x + Math.sin(e.yaw + 1.3) * 9; gz = e.z + Math.cos(e.yaw + 1.3) * 9; }
+      }
+      const diff = angDiff(Math.atan2(gx - e.x, gz - e.z), e.yaw);
+      e.yaw += clamp(diff, -C.ROBOT_TURN * dt, C.ROBOT_TURN * dt);
+      if (t && d < C.ROBOT_BACKOFF) sp = -C.ROBOT_BACK_SPEED;
+      else if (t && e.sees && d < C.ROBOT_HOLD) sp = 0;
+      else if (Math.abs(diff) > 0.8) sp *= 0.3;
+      // keep them from stacking up
+      let sx = 0, sz = 0;
+      for (const o of this.enemies) if (o !== e && o.alive) { const l = Math.hypot(e.x - o.x, e.z - o.z); if (l < 7 && l > 1e-3) { sx += ((e.x - o.x) / l) * (7 - l); sz += ((e.z - o.z) / l) * (7 - l); } }
+      const ease = 1 - Math.exp(-dt / 0.12);
+      e.vx += (Math.sin(e.yaw) * sp + sx * 2 - e.vx) * ease; e.vz += (Math.cos(e.yaw) * sp + sz * 2 - e.vz) * ease;
+      const res = resolveCircle(w, e.x + e.vx * dt, e.z + e.vz * dt, SHIP_R);
+      e.x = res.x; e.z = res.z;
+      e.thr = clamp(sp / 12, 0, 1);
+      const range = C.SHOT_SPEED * C.SHOT_LIFE;
+      if (t && e.sees && e.cd <= 0 && d < range && Math.abs(diff) < 0.06) {
+        e.cd = R.reload(e.elite, d);
+        const x = e.x + Math.sin(e.yaw) * 3.4, z = e.z + Math.cos(e.yaw) * 3.4;
+        this.fire(x, z, e.yaw, true, false);
+        e.flash = 0.15;
+        this.net?.sure(["ef", this.gen, +x.toFixed(2), +z.toFixed(2), +e.yaw.toFixed(3), ei]);
+      }
+    });
+  }
+
   private thrusterTrail(b: Body, col: Vec3, dt: number) {
     if (b.thr < 0.15 || Math.random() > dt * 70 * b.thr) return;
     const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), s = Math.random() < 0.5 ? 0.42 : -0.42;
-    this.fx.spark(b.x - fx * 2.6 - fz * s, 1.05, b.z - fz * 2.6 + fx * s, b.vx - fx * 9 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.5, b.vz - fz * 9 + (Math.random() - 0.5) * 2, col, 0.22 + Math.random() * 0.2, 0.2);
+    this.fx.spark(b.x - fx * 2.6 - fz * s, 1.05 + (b.y ?? 0), b.z - fz * 2.6 + fx * s, b.vx - fx * 9 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.5, b.vz - fz * 9 + (Math.random() - 0.5) * 2, col, 0.22 + Math.random() * 0.2, 0.2);
   }
 
   /**
@@ -451,7 +642,7 @@ export class Game {
         e.respawn -= dt;
         if (e.respawn <= 0 && !targets.some((t) => Math.hypot(t.x - e.home.x, t.z - e.home.z) < 50)) {
           e.alive = true; e.hp = e.elite ? 2 : 1; e.x = e.home.x; e.z = e.home.z; e.vx = e.vz = 0; e.target = -1; e.alert = 0; e.cd = 1.5;
-          this.fx.ring(e.x, e.z, e.elite ? ELITE_GREEN : ENEMY_RED, 10, 0.6);
+          this.fx.ring(e.x, e.z, this.enemyCol(e), 10, 0.6);
         }
         return;
       }
@@ -553,8 +744,8 @@ export class Game {
     // when squeezed, rise a little and look down at the craft instead of far ahead
     const cd = this.camDist, k = clamp(cd / 9.5, 0, 1), lift = (1 - clamp(cd / 6, 0, 1)) * 1.3, ahead = 1 + 9 * k;
     return {
-      eye: [this.camX - fx * cd - fz * jx, this.camUp + lift + jy, this.camZ - fz * cd + fx * jx],
-      target: [this.camX + fx * ahead, 1 + 0.9 * k + jy * 0.5, this.camZ + fz * ahead],
+      eye: [this.camX - fx * cd - fz * jx, this.camUp + lift + jy + (m.y ?? 0) * 0.7, this.camZ - fz * cd + fx * jx],
+      target: [this.camX + fx * ahead, 1 + 0.9 * k + jy * 0.5 + (m.y ?? 0) * 0.7, this.camZ + fz * ahead],
       up: [0, 1, 0], fov, fogScale: 1,
     };
   }
@@ -566,11 +757,13 @@ export class Game {
     r.begin();
     r.setCamera(this.camera(r.width / r.height));
     drawFloaters(r, this.world, t);
+    if (this.level.tiles) drawTiles(r, this.level.tiles, t);
+    const padScale = this.classic ? C.RECHARGE_HALF / PAD_HALF : 1;
     this.level.goals.forEach((g, i) => drawGoal(r, g.x, g.z, t, this.collected[i], i * 1.7));
-    this.level.pads.forEach((p, i) => {
+    this.pads.forEach((p, i) => {
       if (this.padsTaken[i]) return;
-      const a = 0.1 + 0.07 * Math.sin(t * 3 + p.x), s = PAD_HALF;
-      r.mesh(padMesh, model(p.x, 0, p.z));
+      const a = 0.1 + 0.07 * Math.sin(t * 3 + p.x), s = PAD_HALF * padScale;
+      r.mesh(padMesh, model(p.x, 0, p.z, 0, 0, 0, padScale));
       r.addQuad([p.x - s, 0.09, p.z - s], [p.x + s, 0.09, p.z - s], [p.x + s, 0.09, p.z + s], [p.x - s, 0.09, p.z + s], HEAL, a);
     });
 
@@ -580,13 +773,13 @@ export class Game {
       const q = (f: number, s: number): Vec3 => [b.x + fx * f - fz * s, 0.06, b.z + fz * f + fx * s];
       r.addQuad(q(3.2, -sw * 0.6), q(3.2, sw * 0.6), q(-2.9, sw), q(-2.9, -sw), col, 0.1);
       if (b.thr > 0.1) {
-        r.sprite(b.x - fx * 2.75, 1.12, b.z - fz * 2.75, 0.3 + b.thr * 0.25, [1, 0.7, 0.3], 0.45 * b.thr);
+        r.sprite(b.x - fx * 2.75, 1.12 + (b.y ?? 0), b.z - fz * 2.75, 0.3 + b.thr * 0.25, [1, 0.7, 0.3], 0.45 * b.thr);
       }
     };
     const m = this.me;
     if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, 0);
     for (const p of this.remotes.values()) if (p.alive) ship(p, teal[p.id % teal.length], TEALS[p.id % TEALS.length], p.id, 0);
-    for (const e of this.enemies) if (e.alive) ship(e, e.elite ? eliteMesh : enemyMesh, e.elite ? ELITE_GREEN : ENEMY_RED, e.home.x, e.flash > 0 ? 1.2 : 0);
+    for (const e of this.enemies) if (e.alive) ship(e, this.enemyMesh(e), this.enemyCol(e), e.home.x, e.flash > 0 ? 1.2 : 0);
 
     for (const b of this.bolts) {
       r.mesh(b.enemy ? redBolt : greenBolt, model(b.x, 1.3, b.z, b.yaw, 0, t * 9 + b.x), 1.6);
@@ -600,7 +793,7 @@ export class Game {
     const out: { name: string; x: number; y: number }[] = [];
     for (const p of this.remotes.values()) {
       if (!p.alive) continue;
-      const s = project(r.vp, p.x, 3.4, p.z);
+      const s = project(r.vp, p.x, 3.4 + (p.y ?? 0), p.z);
       if (s && s[2] < 260 && Math.abs(s[0]) < 1.1 && Math.abs(s[1]) < 1.1) out.push({ name: p.name || `P${p.id + 1}`, x: (s[0] * 0.5 + 0.5) * 100, y: (1 - (s[1] * 0.5 + 0.5)) * 100 });
     }
     return out;

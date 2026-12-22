@@ -51,6 +51,8 @@ export const sfx = {
   win: () => { [392, 523, 659, 784, 1047, 1319].forEach((f, i) => { tone("triangle", f, f, 0.6, 0.28, i * 0.13); tone("sine", f / 2, f / 2, 0.6, 0.2, i * 0.13); }); },
   pickup: () => { tone("sine", 500, 1000, 0.18, 0.25); tone("triangle", 750, 1500, 0.18, 0.15, 0.06); },
   dry: () => tone("square", 150, 110, 0.05, 0.12),
+  jump: () => tone("sine", 180, 620, 0.3, 0.22),
+  warp: (vol = 1) => { tone("sawtooth", 90, 1500, 0.35, 0.14 * vol); tone("sine", 1500, 200, 0.45, 0.2 * vol, 0.12); },
   heal: () => tone("sine", 500, 900, 0.15, 0.08),
   respawn: () => tone("triangle", 200, 800, 0.35, 0.25),
 };

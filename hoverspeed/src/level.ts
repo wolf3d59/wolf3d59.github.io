@@ -2,10 +2,13 @@
 // the seeded generator, and 2D collision against obstacle footprints.
 
 import { rng, TAU } from "./math.js";
-import { BuiltObstacle, Collider, ObstacleKind, OBSTACLE_KINDS, buildObstacle } from "./mesh.js";
+import { BuiltObstacle, CLASSIC_KINDS, Collider, ObstacleKind, OBSTACLE_KINDS, buildObstacle } from "./mesh.js";
 
 export interface ObstacleSpec { k: ObstacleKind; x: number; z: number; r: number; s: number; v: number }
 export interface Pt { x: number; z: number }
+/** Ground that does something (classic arenas): teleporter gate, pusher, acid, mud. */
+export interface Tile { k: "gate" | "push" | "acid" | "mud"; x: number; z: number; r: number }
+const TILE_KINDS = ["gate", "push", "acid", "mud"];
 
 export interface Level {
   name: string;
@@ -17,6 +20,9 @@ export interface Level {
   goals: Pt[];
   pads: Pt[];
   enemies: Pt[];
+  /** Set on classic levels: the level number, which decides the rules in play. */
+  classic?: number;
+  tiles?: Tile[];
 }
 
 export const PAD_HALF = 4.5;
@@ -199,18 +205,28 @@ export function validateLevel(o: any): Level {
   if (!num(o.half) || o.half < 40 || o.half > 600) throw new Error("bad size");
   if (!Array.isArray(o.obstacles) || o.obstacles.length > 1500) throw new Error("bad obstacles");
   const obstacles: ObstacleSpec[] = o.obstacles.map((s: any) => {
-    if (!s || !OBSTACLE_KINDS.includes(s.k) || !num(s.x) || !num(s.z)) throw new Error("bad obstacle");
+    if (!s || !([...OBSTACLE_KINDS, ...CLASSIC_KINDS] as string[]).includes(s.k) || !num(s.x) || !num(s.z)) throw new Error("bad obstacle");
     return { k: s.k, x: s.x, z: s.z, r: num(s.r) ? s.r : 0, s: num(s.s) ? Math.min(4, Math.max(0.3, s.s)) : 1, v: num(s.v) ? Math.floor(s.v) : 0 };
   });
   const goals = pts(o.goals, 30);
   if (goals.length < 1) throw new Error("a level needs at least one goal");
   const spawn = pts([o.spawn], 1)[0];
+  const extra: Pick<Level, "classic" | "tiles"> = {};
+  if (Number.isInteger(o.classic) && o.classic >= 1 && o.classic <= 999) {
+    extra.classic = o.classic;
+    if (!Array.isArray(o.tiles) || o.tiles.length > 200) throw new Error("bad tiles");
+    extra.tiles = o.tiles.map((t: any) => {
+      if (!t || !TILE_KINDS.includes(t.k) || !num(t.x) || !num(t.z)) throw new Error("bad tile");
+      return { k: t.k, x: t.x, z: t.z, r: num(t.r) ? t.r : 0 };
+    });
+  }
   return {
     name: String(o.name ?? "Custom").slice(0, 40),
     seed: num(o.seed) ? o.seed : 0,
     half: o.half, spawn, obstacles, goals,
     pads: pts(o.pads ?? [], 60),
     enemies: pts(o.enemies ?? [], 40),
+    ...extra,
   };
 }
 
@@ -248,7 +264,7 @@ export function buildWorld(level: Level): World {
       const x = spec.x + (col.x * c + col.z * s) * spec.s;
       const z = spec.z + (-col.x * s + col.z * c) * spec.s;
       if (col.t === "c") colliders.push({ t: "c", x, z, r: col.r * spec.s, low: col.low });
-      else colliders.push({ t: "b", x, z, hw: col.hw * spec.s, hd: col.hd * spec.s, rot: col.rot + spec.r, low: col.low });
+      else colliders.push({ t: "b", x, z, hw: col.hw * spec.s, hd: col.hd * spec.s, rot: col.rot + spec.r, low: col.low, rail: col.rail });
     }
   }
   return { level, obstacles, colliders };
@@ -257,9 +273,9 @@ export function buildWorld(level: Level): World {
 /**
  * Push a circle out of every collider and the arena edge. Returns the
  * corrected position and the last contact normal (nx, nz), or null normal
- * when nothing was touched.
+ * when nothing was touched. A craft in the air clears the rails.
  */
-export function resolveCircle(w: World, x: number, z: number, rad: number): { x: number; z: number; nx: number; nz: number; hit: boolean } {
+export function resolveCircle(w: World, x: number, z: number, rad: number, air = false): { x: number; z: number; nx: number; nz: number; hit: boolean } {
   let nx = 0, nz = 0, hit = false;
   for (const c of w.colliders) {
     if (c.t === "c") {
@@ -269,6 +285,7 @@ export function resolveCircle(w: World, x: number, z: number, rad: number): { x:
         x = c.x + ux * min; z = c.z + uz * min; nx = ux; nz = uz; hit = true;
       }
     } else {
+      if (air && c.rail) continue;
       const far = rad + c.hw + c.hd;
       if (Math.abs(x - c.x) > far || Math.abs(z - c.z) > far) continue;
       const cs = Math.cos(c.rot), sn = Math.sin(c.rot);
@@ -312,11 +329,12 @@ function touches(c: Collider, x: number, z: number, rad: number): boolean {
 
 /**
  * Is the point (with a small radius) inside any collider or outside the
- * arena? With tallOnly, things the camera can see over do not count.
+ * arena? With tallOnly, things the camera can see over do not count; with
+ * overRails, neither do rails.
  */
-export function blocked(w: World, x: number, z: number, rad = 0.4, tallOnly = false): boolean {
+export function blocked(w: World, x: number, z: number, rad = 0.4, tallOnly = false, overRails = false): boolean {
   if (Math.abs(x) > w.level.half || Math.abs(z) > w.level.half) return true;
-  for (const c of w.colliders) if (!(tallOnly && c.low) && touches(c, x, z, rad)) return true;
+  for (const c of w.colliders) if (!(tallOnly && c.low) && !(overRails && c.t === "b" && c.rail) && touches(c, x, z, rad)) return true;
   return false;
 }
 
@@ -325,7 +343,7 @@ export function clearLine(w: World, x0: number, z0: number, x1: number, z1: numb
   const d = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(d / 2.5));
   for (let i = 1; i < n; i++) {
     const t = i / n;
-    if (blocked(w, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.2)) return false;
+    if (blocked(w, x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, 0.2, false, true)) return false;
   }
   return true;
 }
