@@ -49,6 +49,7 @@ TypeScript sources are served next to it: the source map points at
 - **Time of day** (`src/sky.ts`): ten sunset sections, three of night, then
   dawn, noon and dusk, and round again. The sky changes all the time at 40
   seconds per section, and every new level jumps to the next section.
+  Wireframe has the same sky without the sun and moon.
 - **Loadout:** before you launch, split six points between ammo (16–52
   rounds), speed and armor (70–170 hull).
 - **Ammo is limited** and does not regenerate.

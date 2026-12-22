@@ -101,14 +101,7 @@ void main(){
   float cut = (1.0-smoothstep(-0.2,0.11,sp.y))*0.85*(1.0-min(1.0,uDay*1.2));
   float inSun = step(r,sunR)*step(cut,band);
   vec3 col;
-  if (uWire > 0.5) {
-    col = vec3(0.0);
-    col += mix(uSunA,uSunB,0.25)*step(r,sunR)*step(0.72,fract(sp.y*52.0))*0.6*step(rd,el);
-    col += vec3(0.6,0.8,1.0)*moon*step(rd,el)*0.8;
-    col += (uMg*0.8+0.12)*(1.0-smoothstep(0.0,0.0035,abs(el-rd)))*0.9;
-    col += uMg*(1.0-smoothstep(0.0,0.002,abs(el)))*0.6;
-    if (el > 0.12) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.7,0.8,1.0)*step(1.0-0.006*uStars,hash2(g))*0.6; }
-  } else if (el < 0.0) {
+  if (el < 0.0) {
     col = uHz*exp(-abs(az)*2.6)*exp(el*16.0)*0.28;
   } else {
     col = mix(uHz,uMg,smoothstep(0.0,0.28,el));
@@ -116,22 +109,24 @@ void main(){
     col = mix(col,uTop,smoothstep(0.6,1.4,el));
     col *= mix(0.55 + 0.45*exp(-abs(az)*0.9), 0.85, uDay);
     if (el > 0.2) { vec2 g = floor(vec2(az*240.0,el*240.0)); col += vec3(0.8,0.85,1.0)*step(1.0-0.006*uStars,hash2(g))*min(uStars,1.0)*smoothstep(0.2,0.6,el)*(0.6+0.4*sin(uTime*2.0+g.x)); }
-    col += uGlow*exp(-r*4.0)*(r < sunR ? 0.15 : 1.0);
+    col += uGlow*exp(-max(r,sunR)*4.0)*(r < sunR ? mix(0.3,1.0,uWire) : 1.0); // flat inside the disc: no hot spot
     vec3 sunc = mix(uSunA,uSunB,clamp(sp.y/sunR*0.5+0.55,0.0,1.0));
-    col = mix(col,sunc*0.95,inSun);
-    col += vec3(0.12,0.17,0.3)*exp(-mr*5.0)*step(0.0,uMoonEl);
-    col = mix(col,vec3(0.86,0.93,1.0),moon);
+    float disc = 1.0-uWire; // wireframe has the same air, but no sun or moon in it
+    col = mix(col,sunc*0.95,inSun*disc);
+    col += vec3(0.12,0.17,0.3)*exp(-mr*5.0)*step(0.0,uMoonEl)*disc;
+    col = mix(col,vec3(0.86,0.93,1.0),moon*disc);
     if (el < rd) col = mix(uInd*0.25,uMg*0.27,el/rd*mix(exp(-abs(az)*1.2),0.8,uDay));
   }
-  gl_FragColor = vec4(col,1.0);
+  gl_FragColor = vec4(col,0.0); // alpha 0 marks sky for the bloom pass
 }`;
 
-const BRIGHT_FS = `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uPx; uniform float uThresh;
+const BRIGHT_FS = `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uPx; uniform vec2 uThresh; uniform float uSkyGain;
 void main(){
-  vec3 c = texture2D(uTex,vUv+uPx*vec2(-1.0,-1.0)).rgb + texture2D(uTex,vUv+uPx*vec2(1.0,-1.0)).rgb
-         + texture2D(uTex,vUv+uPx*vec2(-1.0,1.0)).rgb + texture2D(uTex,vUv+uPx*vec2(1.0,1.0)).rgb;
-  c *= 0.25; float m = max(c.r,max(c.g,c.b));
-  gl_FragColor = vec4(c*smoothstep(uThresh,uThresh+0.5,m),1.0);
+  vec4 t = texture2D(uTex,vUv+uPx*vec2(-1.0,-1.0)) + texture2D(uTex,vUv+uPx*vec2(1.0,-1.0))
+         + texture2D(uTex,vUv+uPx*vec2(-1.0,1.0)) + texture2D(uTex,vUv+uPx*vec2(1.0,1.0));
+  t *= 0.25; vec3 c = t.rgb; float m = max(c.r,max(c.g,c.b));
+  float th = mix(uThresh.x,uThresh.y,t.a); // sky, geometry
+  gl_FragColor = vec4(c*smoothstep(th,th+0.5,m)*mix(uSkyGain,1.0,t.a),1.0);
 }`;
 const BLUR_FS = `precision mediump float; varying vec2 vUv; uniform sampler2D uTex; uniform vec2 uDir;
 void main(){
@@ -466,8 +461,8 @@ export class Renderer {
     if (this.lost) return;
     const gl = this.gl;
     const wire = fp.wire ? 1 : 0;
-    const fogK = (fp.wire ? 0.002 : 0.0024) * this.fogScale;
-    const fog: Vec3 = fp.wire ? [0, 0, 0] : fp.sky.fog;
+    const fogK = 0.0024 * this.fogScale;
+    const fog = fp.sky.fog;
     const sky = fp.sky;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.scene.fb);
@@ -562,7 +557,9 @@ export class Renderer {
     pass(this.pBright, this.scene.tex, this.bA, () => {
       gl.uniform1i(this.pBright.loc("uTex"), 0);
       gl.uniform2f(this.pBright.loc("uPx"), 1 / this.width, 1 / this.height);
-      gl.uniform1f(this.pBright.loc("uThresh"), fp.wire ? 0.18 : 0.66 + sky.day * 0.2);
+      const th = 0.66 + sky.day * 0.2;
+      gl.uniform2f(this.pBright.loc("uThresh"), th, fp.wire ? 0.18 : th);
+      gl.uniform1f(this.pBright.loc("uSkyGain"), fp.wire ? 0.7 / 1.5 : 1); // undo the stronger wireframe bloom
     });
     for (const k of [1, 2.2]) {
       pass(this.pBlur, this.bA.tex, this.bB, () => { gl.uniform1i(this.pBlur.loc("uTex"), 0); gl.uniform2f(this.pBlur.loc("uDir"), k / this.bA.w, 0); });
