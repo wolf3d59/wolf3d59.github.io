@@ -1,13 +1,12 @@
-// Keyboard + touch (virtual stick on the left, fire button on the right).
+// Keyboard + touch (floating stick on the left; fire button and strafe rocker on the right).
 
 export interface Controls { thrust: number; turn: number; strafe: number; fire: boolean }
 
 const keys = new Set<string>();
 let stickId = -1, stickX = 0, stickY = 0, ox = 0, oy = 0;
-let fireTouch = false;
-export let touchMode = false;
+let fireTouch = false, strafeTouch = 0;
 
-export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: HTMLElement, fireBtn: HTMLElement, onKey: (code: string) => void) {
+export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: HTMLElement, fireBtn: HTMLElement, strafeEl: HTMLElement, onKey: (code: string) => void) {
   window.addEventListener("keydown", (e) => {
     const tag = (e.target as HTMLElement)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -16,16 +15,15 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
     keys.add(e.code);
   });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
-  window.addEventListener("blur", () => keys.clear());
 
   const R = 56;
+  const moveStick = () => { stickEl.style.left = ox + "px"; stickEl.style.top = oy + "px"; };
   stickZone.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" || stickId !== -1) return;
-    touchMode = true;
     stickId = e.pointerId; ox = e.clientX; oy = e.clientY; stickX = stickY = 0;
-    stickZone.setPointerCapture(e.pointerId);
-    stickEl.style.display = "block";
-    stickEl.style.left = ox + "px"; stickEl.style.top = oy + "px";
+    capture(stickZone, e.pointerId);
+    stickEl.classList.add("on");
+    moveStick();
     knobEl.style.transform = "translate(-50%,-50%)";
     e.preventDefault();
   });
@@ -33,31 +31,74 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
     if (e.pointerId !== stickId) return;
     let dx = e.clientX - ox, dy = e.clientY - oy;
     const l = Math.hypot(dx, dy);
-    if (l > R) { dx *= R / l; dy *= R / l; }
+    if (l > R) {
+      // the base trails a thumb that slides past the rim, so reversing is instant
+      const over = Math.max(0, l - R * 1.25) / l;
+      ox += dx * over; oy += dy * over;
+      moveStick();
+      dx *= R / l; dy *= R / l;
+    }
     stickX = dx / R; stickY = dy / R;
     knobEl.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
   });
-  const end = (e: PointerEvent) => {
-    if (e.pointerId !== stickId) return;
+  const dropStick = () => {
     stickId = -1; stickX = stickY = 0;
-    stickEl.style.display = "none";
+    stickEl.classList.remove("on");
+    stickEl.style.left = stickEl.style.top = "";
+    knobEl.style.transform = "translate(-50%,-50%)";
   };
-  stickZone.addEventListener("pointerup", end);
-  stickZone.addEventListener("pointercancel", end);
+  const end = (e: PointerEvent) => { if (e.pointerId === stickId) dropStick(); };
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) stickZone.addEventListener(t, end);
 
-  fireBtn.addEventListener("pointerdown", (e) => { fireTouch = true; touchMode = true; fireBtn.setPointerCapture(e.pointerId); e.preventDefault(); });
-  const fend = () => { fireTouch = false; };
-  fireBtn.addEventListener("pointerup", fend);
-  fireBtn.addEventListener("pointercancel", fend);
+  // fire: held by one finger at a time
+  let fireId = -1;
+  const dropFire = () => { fireId = -1; fireTouch = false; fireBtn.classList.remove("on"); };
+  fireBtn.addEventListener("pointerdown", (e) => {
+    if (fireId !== -1) return;
+    fireId = e.pointerId; fireTouch = true; fireBtn.classList.add("on");
+    capture(fireBtn, e.pointerId); e.preventDefault();
+  });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) fireBtn.addEventListener(t, (e) => { if (e.pointerId === fireId) dropFire(); });
+
+  // strafe: one rocker; the thumb can slide from one side to the other
+  let strafeId = -1;
+  const setStrafe = (v: number) => {
+    strafeTouch = v;
+    strafeEl.classList.toggle("l", v < 0); strafeEl.classList.toggle("r", v > 0);
+  };
+  const aim = (e: PointerEvent) => { const b = strafeEl.getBoundingClientRect(); setStrafe(e.clientX < b.left + b.width / 2 ? -1 : 1); };
+  const dropStrafe = () => { strafeId = -1; setStrafe(0); };
+  strafeEl.addEventListener("pointerdown", (e) => {
+    if (strafeId !== -1) return;
+    strafeId = e.pointerId; capture(strafeEl, e.pointerId); aim(e); e.preventDefault();
+  });
+  strafeEl.addEventListener("pointermove", (e) => { if (e.pointerId === strafeId) aim(e); });
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) strafeEl.addEventListener(t, (e) => { if (e.pointerId === strafeId) dropStrafe(); });
+
+  releaseInput = () => { keys.clear(); dropStick(); dropFire(); dropStrafe(); };
+  window.addEventListener("blur", () => releaseInput());
 }
 
+const capture = (el: HTMLElement, id: number) => { try { el.setPointerCapture(id); } catch { /* finger already lifted */ } };
+
+/** Let go of everything: used when the game pauses or the page is hidden. */
+export let releaseInput = () => {};
+
 const dz = (v: number) => (Math.abs(v) < 0.14 ? 0 : (v - Math.sign(v) * 0.14) / 0.86);
+
+/** Stick position to controls: a full diagonal gives full thrust and full turn, and small turns are gentle. */
+function stick(): { thrust: number; turn: number } {
+  const m = Math.max(Math.abs(stickX), Math.abs(stickY));
+  const k = m > 0 ? Math.hypot(stickX, stickY) / m : 1;
+  const x = dz(Math.max(-1, Math.min(1, stickX * k))), y = dz(Math.max(-1, Math.min(1, stickY * k)));
+  return { thrust: -y, turn: Math.sign(x) * Math.pow(Math.abs(x), 1.5) };
+}
 
 export function readControls(): Controls {
   const k = (...c: string[]) => (c.some((x) => keys.has(x)) ? 1 : 0);
   let thrust = k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown");
   let turn = k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft");
-  const strafe = k("KeyE") - k("KeyQ");
-  if (stickId !== -1) { thrust = -dz(stickY); turn = dz(stickX); }
+  const strafe = strafeTouch || k("KeyE") - k("KeyQ");
+  if (stickId !== -1) ({ thrust, turn } = stick());
   return { thrust, turn, strafe, fire: fireTouch || keys.has("Space") };
 }

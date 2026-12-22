@@ -8,7 +8,7 @@ import { buildStatic, drawFloaters, drawGoal } from "./scene.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
-import { initInput, readControls } from "./input.js";
+import { initInput, readControls, releaseInput } from "./input.js";
 import { muted, setMuted, sfx, unlockAudio } from "./audio.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -104,6 +104,7 @@ const pilot = () => (nameIn.value.trim() || "PILOT").slice(0, 14);
 
 function show(m: Mode) {
   mode = m;
+  releaseInput();
   $("menu").classList.toggle("show", m === "menu");
   $("hud").classList.toggle("show", m === "game");
   $("editor").classList.toggle("show", m === "editor");
@@ -304,6 +305,7 @@ function updateHud(g: Game) {
       else best = `BEST ${fmt(prev)}`;
     }
     $("win-best").textContent = best;
+    releaseInput();
     $("win").classList.add("show");
   }
 }
@@ -321,6 +323,7 @@ setWire(wire);
 function setPause(p: boolean) {
   if (mode !== "game" || winShown) return;
   paused = p;
+  releaseInput();
   $("pause").classList.toggle("show", p);
   $("pause").querySelector("h2")!.textContent = net ? "MENU" : "PAUSED";
   $("pause-info").textContent = net ? `Room ${net.code} — the game keeps running for everyone.` : "";
@@ -348,14 +351,34 @@ $("w-next").onclick = () => switchLevel(nextLevel());
 $("w-again").onclick = () => { if (game) switchLevel(game.level); };
 $("w-quit").onclick = leave;
 
-initInput($("stickzone"), $("stick"), $("knob"), $("fire"), (code) => {
+initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {
   unlockAudio();
   if (code === "KeyV" || code === "Tab") setWire(!wire);
   else if (code === "KeyM") $("b-mute").click();
   else if (code === "Escape" || code === "KeyP") setPause(!paused);
 });
-window.addEventListener("pointerdown", unlockAudio, { once: true });
+// browsers differ in which event may start sound, and phones stop it again after
+// a call or an app switch, so every tap makes sure it is running
+for (const t of ["pointerdown", "pointerup", "click"]) window.addEventListener(t, unlockAudio, true);
 window.addEventListener("pagehide", () => net?.close());
+window.addEventListener("pageshow", (e) => { if (e.persisted && net) { leave(); status("Left the room while the page was closed."); } });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  releaseInput();
+  if (mode === "game" && !net && !paused) setPause(true);
+});
+
+// ---- touch devices
+const setTouch = () => document.body.classList.add("touch-ui");
+if (matchMedia("(pointer:coarse)").matches) setTouch();
+window.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch") setTouch(); }, true);
+// no page zoom or long-press menus over the game (text fields keep theirs)
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => { if (!/^(INPUT|TEXTAREA)$/.test((e.target as HTMLElement).tagName)) e.preventDefault(); });
+if (document.fullscreenEnabled) {
+  $("full").classList.add("can");
+  $("full").onclick = () => { void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: "hide" })).catch(() => {}); };
+}
 
 // ---------------------------------------------------------------------------
 // frame loop

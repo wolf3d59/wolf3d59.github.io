@@ -36,7 +36,7 @@ TypeScript sources are served next to it: the source map points at
 | | Keyboard | Touch |
 |---|---|---|
 | Thrust / turn | W S A D or arrows | left thumb stick |
-| Strafe | Q / E | – |
+| Strafe | Q / E | arrow rocker above FIRE |
 | Fire | Space | FIRE button |
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |

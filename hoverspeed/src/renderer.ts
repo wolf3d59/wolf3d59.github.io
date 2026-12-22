@@ -221,11 +221,11 @@ function expandLines(src: ArrayLike<number>, dst: Float32Array, o: number, m?: M
 
 export class Renderer {
   gl: WebGLRenderingContext;
-  private pTri: Prog; private pLine: Prog; private pAdd: Prog; private pSky: Prog; private pBright: Prog; private pBlur: Prog; private pFinal: Prog;
-  private quad: WebGLBuffer;
-  private sTri: WebGLBuffer; private sTriN = 0;
-  private sLin: WebGLBuffer; private sLinN = 0;
-  private dTriBuf: WebGLBuffer; private dLinBuf: WebGLBuffer; private dAddBuf: WebGLBuffer;
+  private pTri!: Prog; private pLine!: Prog; private pAdd!: Prog; private pSky!: Prog; private pBright!: Prog; private pBlur!: Prog; private pFinal!: Prog;
+  private quad!: WebGLBuffer;
+  private sTri!: WebGLBuffer; private sTriN = 0;
+  private sLin!: WebGLBuffer; private sLinN = 0;
+  private dTriBuf!: WebGLBuffer; private dLinBuf!: WebGLBuffer; private dAddBuf!: WebGLBuffer;
   private dTri = new Dyn(); private dLin = new Dyn(); private dAdd = new Dyn();
   private scene!: Target; private depth: WebGLRenderbuffer | null = null;
   private bA!: Target; private bB!: Target;
@@ -239,6 +239,26 @@ export class Renderer {
     const gl = canvas.getContext("webgl", { antialias: false, alpha: false, depth: false, powerPreference: "high-performance" }) as WebGLRenderingContext | null;
     if (!gl) throw new Error("WebGL is not available in this browser");
     this.gl = gl;
+    this.scale = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+    this.init();
+    // phones drop the GL context when the browser is in the background for long
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; });
+    canvas.addEventListener("webglcontextrestored", () => {
+      this.lost = false;
+      this.scene = this.bA = this.bB = undefined as unknown as Target;
+      this.depth = null;
+      this.width = 0;
+      this.init();
+      if (this.stat) this.setStatic(this.stat);
+    });
+  }
+
+  private lost = false;
+  private stat: Mesh | null = null;
+
+  /** Create every GL object; runs again after a lost context comes back. */
+  private init() {
+    const gl = this.gl;
     this.pTri = new Prog(gl, TRI_VS, TRI_FS);
     this.pLine = new Prog(gl, LINE_VS, LINE_FS);
     this.pAdd = new Prog(gl, ADD_VS, ADD_FS);
@@ -251,23 +271,37 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
     this.sTri = gl.createBuffer()!; this.sLin = gl.createBuffer()!;
     this.dTriBuf = gl.createBuffer()!; this.dLinBuf = gl.createBuffer()!; this.dAddBuf = gl.createBuffer()!;
-    const dpr = window.devicePixelRatio || 1;
-    this.scale = Math.min(2, Math.max(1.5, dpr));
     this.resize();
   }
 
-  /** Call after a slow frame; drops internal resolution when frames keep being slow. */
+  /**
+   * Called with every frame time: drops the internal resolution when frames keep
+   * being slow, and puts it back if that did not help (a phone in low-power mode
+   * is capped at 30 fps however little there is to draw).
+   */
   perf(dt: number) {
+    if (this.pinned) return;
+    this.avg += (dt - this.avg) * 0.05;
+    if (this.trial > 0) {
+      if (--this.trial === 0 && this.before < 0.037 && this.avg > this.before * 0.9) {
+        this.pinned = true;
+        this.setScale(this.scale + 0.5);
+      }
+      return;
+    }
     this.slow = dt > 0.03 ? this.slow + 1 : Math.max(0, this.slow - 0.25);
     if (this.slow > 45 && this.scale > 1) {
-      this.scale = Math.max(1, this.scale - 0.5);
       this.slow = 0;
-      this.width = 0;
-      this.resize();
+      this.before = this.avg;
+      this.trial = 90;
+      this.setScale(Math.max(1, this.scale - 0.5));
     }
   }
+  private avg = 0.016; private before = 0; private trial = 0; private pinned = false;
+  private setScale(s: number) { this.scale = s; this.width = 0; this.resize(); }
 
   resize() {
+    if (this.lost) return;
     const gl = this.gl, c = this.canvas;
     const w = Math.max(2, Math.floor(c.clientWidth * this.scale)), h = Math.max(2, Math.floor(c.clientHeight * this.scale));
     if (w === this.width && h === this.height) return;
@@ -305,6 +339,7 @@ export class Renderer {
 
   /** Upload geometry that stays put for the whole level. */
   setStatic(m: Mesh) {
+    this.stat = m;
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.sTri);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.tri), gl.STATIC_DRAW);
@@ -417,6 +452,7 @@ export class Renderer {
   }
 
   render(fp: FrameParams) {
+    if (this.lost) return;
     const gl = this.gl;
     const wire = fp.wire ? 1 : 0;
     const fogK = (fp.wire ? 0.002 : 0.0024) * this.fogScale;

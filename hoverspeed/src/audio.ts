@@ -5,7 +5,7 @@ let master: GainNode | null = null;
 export let muted = false;
 
 export function unlockAudio() {
-  if (ctx) { if (ctx.state === "suspended") void ctx.resume(); return; }
+  if (ctx) { if (ctx.state !== "running") void ctx.resume().catch(() => {}); return; } // iOS also has "interrupted"
   try {
     const AC = window.AudioContext || (window as any).webkitAudioContext;
     ctx = new AC();

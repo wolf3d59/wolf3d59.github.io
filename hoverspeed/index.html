@@ -4,20 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Hoverspeed</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Cpath d='M2 12 L8 3 L14 12 Z' fill='%2319e0d0'/%3E%3C/svg%3E">
 <style>
   :root { --teal:#19e0d0; --pink:#ff3d8b; --gold:#ffd040; --sun:#ff8a3c; --ink:#06030c; --panel:rgba(10,4,20,.82); }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html,body { margin:0; height:100%; background:#000; color:#e8f6ff; overflow:hidden; overscroll-behavior:none;
+  html,body { margin:0; height:100%; background:#000; color:#e8f6ff; overflow:hidden; overscroll-behavior:none; touch-action:manipulation;
+    -webkit-touch-callout:none; -webkit-text-size-adjust:100%; text-size-adjust:100%;
     font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace; user-select:none; -webkit-user-select:none; }
   canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   button, input, textarea { font:inherit; color:inherit; }
   button { background:rgba(25,224,208,.08); border:1px solid var(--teal); color:var(--teal); padding:.7em 1em; letter-spacing:.12em;
     text-transform:uppercase; cursor:pointer; border-radius:2px; transition:background .12s, box-shadow .12s; }
-  button:hover, button:focus-visible { background:rgba(25,224,208,.22); box-shadow:0 0 14px rgba(25,224,208,.5); outline:none; }
+  button:focus-visible { background:rgba(25,224,208,.22); box-shadow:0 0 14px rgba(25,224,208,.5); outline:none; }
   button.hot { border-color:var(--pink); color:#fff; background:linear-gradient(180deg,rgba(255,138,60,.55),rgba(255,61,139,.55)); }
-  button.hot:hover { box-shadow:0 0 18px rgba(255,61,139,.7); }
+  button:active { background:rgba(25,224,208,.3); }
+  @media (hover:hover) {
+    button:hover { background:rgba(25,224,208,.22); box-shadow:0 0 14px rgba(25,224,208,.5); }
+    button.hot:hover { background:linear-gradient(180deg,rgba(255,138,60,.7),rgba(255,61,139,.7)); box-shadow:0 0 18px rgba(255,61,139,.7); }
+  }
   button.ghost { border-color:rgba(255,255,255,.25); color:#cdd; background:transparent; }
   input[type=text], input[type=number], textarea { background:rgba(0,0,0,.55); border:1px solid rgba(25,224,208,.5); padding:.6em .7em;
     border-radius:2px; width:100%; user-select:text; -webkit-user-select:text; min-width:0; }
@@ -27,7 +35,8 @@
   .screen.show { display:block; }
 
   /* ---------- menu ---------- */
-  #menu.show { display:flex; align-items:center; justify-content:center; padding:max(12px,env(safe-area-inset-top)) 12px 12px; overflow:auto; }
+  #menu.show { display:flex; align-items:center; justify-content:center; overflow:auto;
+    padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left)); }
   .card { width:min(430px,100%); background:var(--panel); border:1px solid rgba(255,61,139,.45); padding:22px 20px 18px;
     box-shadow:0 0 40px rgba(255,61,139,.18); backdrop-filter:blur(3px); margin:auto; }
   h1 { margin:0 0 2px; font-size:clamp(2rem,9vw,3rem); letter-spacing:.14em; font-style:italic; font-weight:800;
@@ -55,7 +64,7 @@
   #loadout .val { color:#9cc; text-align:right; font-size:.66rem; white-space:nowrap; }
 
   /* ---------- hud ---------- */
-  #hud { pointer-events:none; }
+  #hud { pointer-events:none; touch-action:none; }
   #hud > * { position:absolute; }
   #hp { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); width:min(34vw,210px); }
   #hp .bar { height:12px; border:1px solid var(--teal); background:rgba(0,0,0,.5); transform:skewX(-18deg); overflow:hidden; }
@@ -81,13 +90,25 @@
   #labels { inset:0; overflow:hidden; }
   #labels span { position:absolute; transform:translate(-50%,-100%); font-size:.62rem; letter-spacing:.14em; color:var(--teal); text-shadow:0 0 6px #000,0 0 6px #000; white-space:nowrap; }
   #stickzone { left:0; top:20%; width:50%; bottom:0; pointer-events:auto; touch-action:none; display:none; }
-  #stick { position:fixed; width:124px; height:124px; margin:-62px 0 0 -62px; border:1.5px solid rgba(25,224,208,.55); border-radius:50%; display:none; pointer-events:none; background:rgba(25,224,208,.06); }
+  #stick { left:calc(env(safe-area-inset-left) + 92px); top:calc(100% - env(safe-area-inset-bottom) - 96px); width:124px; height:124px; margin:-62px 0 0 -62px; border:1.5px solid rgba(25,224,208,.55);
+    border-radius:50%; display:none; opacity:.4; pointer-events:none; background:rgba(25,224,208,.06); }
+  #stick.on { opacity:1; }
   #knob { position:absolute; left:50%; top:50%; width:52px; height:52px; border-radius:50%; background:rgba(25,224,208,.4); border:1.5px solid var(--teal); transform:translate(-50%,-50%); }
-  #fire { right:max(22px,env(safe-area-inset-right)); bottom:max(30px,env(safe-area-inset-bottom)); width:96px; height:96px; border-radius:50%; pointer-events:auto; touch-action:none;
+  #fire { right:calc(env(safe-area-inset-right) + 24px); bottom:calc(env(safe-area-inset-bottom) + 24px); width:96px; height:96px; border-radius:50%; pointer-events:auto; touch-action:none;
     border:2px solid #4dff5a; color:#4dff5a; background:rgba(77,255,90,.1); font-weight:700; display:none; padding:0; }
-  #fire:active { background:rgba(77,255,90,.35); }
-  @media (pointer:coarse) { #stickzone, #fire { display:block; } .desk { display:none; } }
-  @media (pointer:fine) { .touch { display:none; } }
+  #fire.on { background:rgba(77,255,90,.35); }
+  #strafe { right:calc(env(safe-area-inset-right) + 10px); bottom:calc(env(safe-area-inset-bottom) + 134px); width:124px; height:54px; display:none; pointer-events:auto; touch-action:none;
+    border:1.5px solid rgba(25,224,208,.55); border-radius:27px; background:rgba(25,224,208,.06); overflow:hidden; }
+  #strafe i { flex:1; display:flex; align-items:center; justify-content:center; }
+  #strafe i + i { border-left:1px solid rgba(25,224,208,.3); }
+  #strafe i::before { content:""; border:9px solid transparent; }
+  #strafe i:first-child::before { border-right:14px solid var(--teal); border-left:0; }
+  #strafe i:last-child::before { border-left:14px solid var(--teal); border-right:0; }
+  #strafe.l i:first-child, #strafe.r i:last-child { background:rgba(25,224,208,.4); }
+  .touch, #full { display:none; }
+  .touch-ui .touch, .touch-ui #stickzone, .touch-ui #stick, .touch-ui #fire, .touch-ui #full.can { display:block; }
+  .touch-ui #strafe { display:flex; }
+  .touch-ui .desk { display:none; }
 
   /* ---------- overlays ---------- */
   .overlay { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.5); padding:14px; z-index:5; }
@@ -111,6 +132,38 @@
   #ed-sel.show { display:flex; }
   #ed-sel button.ob { display:none; }
   #ed-sel.obst button.ob { display:block; }
+  #ed-status { position:absolute; left:8px; top:calc(max(8px,env(safe-area-inset-top)) + 54px); pointer-events:none; text-shadow:0 0 4px #000; }
+
+  /* ---------- touch and small screens ---------- */
+  .touch-ui #btns button { min-width:42px; height:42px; }
+  .touch-ui #room { top:calc(max(10px,env(safe-area-inset-top)) + 50px); }
+  .touch-ui #loadout button { height:38px; }
+  .touch-ui #ed-top button, .touch-ui #ed-sel button, .touch-ui #ed-palette button, .touch-ui #ed-seed { min-height:42px; }
+  .touch-ui #ed-top { flex-wrap:nowrap; overflow-x:auto; }
+  .touch-ui #ed-top > * { flex:none; }
+  .touch-ui #ed-play { position:sticky; right:0; background:linear-gradient(180deg,#96502a,#962650); }
+  .touch-ui #ed-sel { bottom:calc(env(safe-area-inset-bottom) + 66px); max-width:calc(100% - 16px); flex-wrap:wrap; justify-content:flex-end; }
+  .touch-ui #ed-count { bottom:auto; top:calc(max(8px,env(safe-area-inset-top)) + 72px); }
+  .overlay { overflow:auto; }
+  .overlay .card { max-height:100%; overflow:auto; }
+  /* narrow: the clock moves out from under the buttons */
+  @media (max-width:520px) {
+    #top { left:auto; right:max(10px,env(safe-area-inset-right)); top:calc(max(10px,env(safe-area-inset-top)) + 46px); transform:none; text-align:right; }
+    #pips { justify-content:flex-end; margin-right:3px; }
+    #room, .touch-ui #room { top:calc(max(10px,env(safe-area-inset-top)) + 100px); }
+  }
+  /* a phone on its side: two columns so Play is on screen */
+  @media (max-height:520px) and (min-width:540px) {
+    #menu .card { width:min(800px,100%); padding:10px 18px; display:grid; grid-template-columns:1.15fr 1fr; column-gap:22px; }
+    #menu .col + .col { align-self:center; }
+    #menu h1 { font-size:1.7rem; }
+    #menu .tag { margin-bottom:8px; font-size:.6rem; }
+    #menu .row { margin-bottom:8px; }
+    #menu .split { margin:10px 0 8px; }
+    #loadout { margin-bottom:0; }
+    .overlay .card { padding:12px 20px; }
+    #win-time { font-size:2rem; }
+  }
   #ed-dialog textarea { height:38vh; font-size:.65rem; resize:none; word-break:break-all; }
 </style>
 </head>
@@ -119,6 +172,7 @@
 
 <div id="menu" class="screen show">
   <div class="card">
+   <div class="col">
     <h1>HOVERSPEED</h1>
     <div class="tag">FIND EVERY GOAL · TOGETHER</div>
     <div class="row">
@@ -129,8 +183,10 @@
     <label class="chk" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
     <label id="load-label">Loadout</label>
     <div id="loadout"></div>
+   </div>
+   <div class="col">
     <div class="stack">
-      <button id="solo" class="hot">▶ Play solo</button>
+      <button id="solo" class="hot">▶&#xFE0E; Play solo</button>
     </div>
     <div class="split"></div>
     <div class="row">
@@ -139,10 +195,12 @@
     </div>
     <div class="stack">
       <button id="edit">Level editor</button>
+      <button id="full" class="ghost">Full screen</button>
     </div>
     <div id="menu-status" role="status"></div>
     <div class="hint desk">W/S or ↑/↓ thrust · A/D or ←/→ turn · Q/E strafe · SPACE fire · V wireframe · M mute · ESC menu</div>
-    <div class="hint touch">Left thumb steers · right thumb fires</div>
+    <div class="hint touch">Left thumb drives · right thumb fires · arrows strafe</div>
+   </div>
   </div>
 </div>
 
@@ -160,6 +218,7 @@
   <div id="room"></div>
   <div id="toast"></div>
   <div id="stick"><div id="knob"></div></div>
+  <div id="strafe" role="group" aria-label="Strafe left or right"><i></i><i></i></div>
   <button id="fire">FIRE</button>
 </div>
 
@@ -171,9 +230,9 @@
     <button id="ed-clear" class="ghost">Clear</button>
     <button id="ed-io" class="ghost">Import / Export</button>
     <button id="ed-save" class="ghost">Save</button>
-    <button id="ed-play" class="hot">▶ Play</button>
-    <span id="ed-status" role="status"></span>
+    <button id="ed-play" class="hot">▶&#xFE0E; Play</button>
   </div>
+  <span id="ed-status" role="status"></span>
   <div id="ed-count"></div>
   <div id="ed-sel">
     <button id="ed-rl" class="ob" title="Rotate left">ROT−</button>
@@ -215,7 +274,7 @@
     <div id="win-time">0:00.0</div>
     <div id="win-best"></div>
     <div class="stack">
-      <button id="w-next" class="hot">Next sector ▶</button>
+      <button id="w-next" class="hot">Next sector ▶&#xFE0E;</button>
       <button id="w-again">Replay</button>
       <button id="w-quit" class="ghost">Menu</button>
     </div>
