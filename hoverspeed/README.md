@@ -1,0 +1,101 @@
+# Hoverspeed
+
+A low-poly co-op hovercraft game. Find every goal marker in the sector, dodge
+(or derez) the red patrol craft, and beat the clock — alone or with friends
+who type the same room code.
+
+Entirely client side: plain HTML + TypeScript compiled to ES modules, WebGL 1
+for rendering, no runtime dependencies. The only server involved is the
+[lobbylink](https://github.com/danielrh/lobbylink) lobby at `pqrstuvw.xyz`,
+which matches players by room code and then gets out of the way (game data
+flows peer to peer over WebRTC).
+
+## Build and run
+
+```bash
+npm install        # TypeScript (type checking) and esbuild (bundling)
+npm run build      # src/*.ts -> dist/main.js (minified) + dist/main.js.map
+npm run serve      # http://localhost:5173/
+```
+
+`localhost:5173`, `https://wolf3d59.github.io` and
+`https://fireflyk64.github.io` are on the lobby
+server's origin allowlist, so co-op works from any of them. Any other origin can
+still play solo and use the editor.
+
+## Hosting on GitHub Pages
+
+The deployed site is `index.html`, `dist/main.js`, `dist/main.js.map` and
+`src/`, with relative paths only, so it works from any subfolder such as
+`https://wolf3d59.github.io/hoverspeed/`. The script is minified, and the
+TypeScript sources are served next to it: the source map points at
+`../src/*.ts`, so browser dev tools show and step through the original code.
+
+## Controls
+
+| | Keyboard | Touch |
+|---|---|---|
+| Thrust / turn | W S A D or arrows | left thumb stick |
+| Strafe | Q / E | – |
+| Fire | Space | FIRE button |
+| Wireframe / solid | V | WIRE button |
+| Mute, menu | M, Esc | buttons |
+
+## How it plays
+
+- **Goals** are gold gems under a beam of light you can spot over the
+  rooftops; each one must be touched once by any player. The diamonds under the
+  timer fill in as they are found.
+- **Green squares** recharge your hull while you sit on them.
+- **Red craft** wander near their posts and shoot when they can see you.
+  Three hits derezzes one; it comes back later.
+- Getting hit warps and blurs the whole screen. Lose all hull and you derez
+  and respawn at the start a few seconds later — the clock keeps running.
+- When the last goal is found every craft derezzes and the time is recorded.
+
+## Levels
+
+Each sector is a vast abstract city in a Tron-era art-deco style: dark
+stepped towers edged in neon, bands of light, nothing fussy. It is laid out
+as a maze generated from the seed, so the same seed is the same sector for
+everyone:
+
+- most blocks are solid towers, so you travel by avenue;
+- some streets are built over (dead ends), some run through lit tunnels or
+  under gateways, some blocks are split by an alley;
+- some blocks are forests of slim needle towers to weave through, and a few
+  are neon-walled mazes with a goal inside;
+- open plazas around a beacon or ziggurat are where the enemies camp.
+
+Goals always show on the radar (pinned to its rim when far away), so the
+challenge is finding a way through. Every goal, pad and enemy post is
+guaranteed reachable.
+
+The **level editor** starts from any seed and lets you move, rotate, resize,
+add and delete buildings, goals, health pads, enemy posts and the start
+point, then play the result. Edited levels are saved in the browser and can
+be exported/imported as JSON. In co-op the first player in the room supplies
+the level; it is sent to everyone who joins.
+
+## How co-op works
+
+Same trust-based recipe as the lobbylink example games:
+
+- each client simulates its own craft and decides when *it* was hit;
+- the lowest-numbered player in the room simulates the enemies and owns the
+  clock, and the next one takes over if they leave;
+- shots, goal pickups and derezzes travel on the reliable channel, positions
+  on the best-effort channel 15 times a second.
+
+## Source map
+
+| File | What |
+|---|---|
+| `src/main.ts` | menus, HUD, room flow, frame loop |
+| `src/game.ts` | simulation, enemies, network messages |
+| `src/renderer.ts` | WebGL: sky, hidden-line wireframe, bloom, hit distortion |
+| `src/mesh.ts` | the hovercraft and every building shape |
+| `src/level.ts` | level format, seeded generator, collisions |
+| `src/fx.ts` | derez shards, sparks, shock rings |
+| `src/editor.ts` | level editor |
+| `src/net.ts`, `src/lobbylink.ts` | lobby wrapper and the vendored lobbylink client (BSD, see `LICENSE.lobbylink`) |

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Hoverspeed</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Cpath d='M2 12 L8 3 L14 12 Z' fill='%2319e0d0'/%3E%3C/svg%3E">
+<style>
+  :root { --teal:#19e0d0; --pink:#ff3d8b; --gold:#ffd040; --sun:#ff8a3c; --ink:#06030c; --panel:rgba(10,4,20,.82); }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:#000; color:#e8f6ff; overflow:hidden; overscroll-behavior:none;
+    font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace; user-select:none; -webkit-user-select:none; }
+  canvas#view { position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; }
+  button, input, textarea { font:inherit; color:inherit; }
+  button { background:rgba(25,224,208,.08); border:1px solid var(--teal); color:var(--teal); padding:.7em 1em; letter-spacing:.12em;
+    text-transform:uppercase; cursor:pointer; border-radius:2px; transition:background .12s, box-shadow .12s; }
+  button:hover, button:focus-visible { background:rgba(25,224,208,.22); box-shadow:0 0 14px rgba(25,224,208,.5); outline:none; }
+  button.hot { border-color:var(--pink); color:#fff; background:linear-gradient(180deg,rgba(255,138,60,.55),rgba(255,61,139,.55)); }
+  button.hot:hover { box-shadow:0 0 18px rgba(255,61,139,.7); }
+  button.ghost { border-color:rgba(255,255,255,.25); color:#cdd; background:transparent; }
+  input[type=text], input[type=number], textarea { background:rgba(0,0,0,.55); border:1px solid rgba(25,224,208,.5); padding:.6em .7em;
+    border-radius:2px; width:100%; user-select:text; -webkit-user-select:text; min-width:0; }
+  input:focus, textarea:focus { outline:none; border-color:var(--teal); box-shadow:0 0 10px rgba(25,224,208,.4); }
+  label { font-size:.7rem; letter-spacing:.18em; color:#9ab; text-transform:uppercase; display:block; margin-bottom:.3em; }
+  .screen { position:fixed; inset:0; display:none; }
+  .screen.show { display:block; }
+
+  /* ---------- menu ---------- */
+  #menu.show { display:flex; align-items:center; justify-content:center; padding:max(12px,env(safe-area-inset-top)) 12px 12px; overflow:auto; }
+  .card { width:min(430px,100%); background:var(--panel); border:1px solid rgba(255,61,139,.45); padding:22px 20px 18px;
+    box-shadow:0 0 40px rgba(255,61,139,.18); backdrop-filter:blur(3px); margin:auto; }
+  h1 { margin:0 0 2px; font-size:clamp(2rem,9vw,3rem); letter-spacing:.14em; font-style:italic; font-weight:800;
+    background:linear-gradient(180deg,#fff2a8 10%,var(--sun) 48%,var(--pink) 82%); -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter:drop-shadow(0 0 12px rgba(255,90,120,.55)); }
+  .tag { color:var(--teal); font-size:.72rem; letter-spacing:.3em; margin-bottom:18px; }
+  .row { display:flex; gap:8px; align-items:flex-end; margin-bottom:12px; }
+  .row > div { flex:1; min-width:0; }
+  .row button { white-space:nowrap; }
+  .stack { display:grid; gap:9px; margin-top:6px; }
+  .split { border-top:1px solid rgba(255,255,255,.12); margin:14px 0 12px; }
+  #menu-status { min-height:1.3em; font-size:.78rem; color:var(--gold); margin-top:10px; }
+  .hint { font-size:.68rem; color:#89a; line-height:1.6; margin-top:10px; }
+  .chk { display:none; align-items:center; gap:8px; font-size:.78rem; color:#cde; margin:-4px 0 12px; cursor:pointer; }
+  .chk.show { display:flex; }
+  .chk input { width:18px; height:18px; accent-color:var(--teal); }
+
+  /* ---------- hud ---------- */
+  #hud { pointer-events:none; }
+  #hud > * { position:absolute; }
+  #hp { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); width:min(34vw,210px); }
+  #hp .bar { height:12px; border:1px solid var(--teal); background:rgba(0,0,0,.5); transform:skewX(-18deg); overflow:hidden; }
+  #hp .fill { height:100%; width:100%; background:linear-gradient(90deg,var(--pink),var(--teal) 55%); transition:width .12s; box-shadow:0 0 10px var(--teal); }
+  #hp .txt { font-size:.62rem; letter-spacing:.2em; color:var(--teal); margin-top:4px; }
+  #radar { left:max(12px,env(safe-area-inset-left)); top:calc(max(12px,env(safe-area-inset-top)) + 40px); width:104px; height:104px; opacity:.9; }
+  #top { left:50%; top:max(10px,env(safe-area-inset-top)); transform:translateX(-50%); text-align:center; }
+  #timer { font-size:clamp(1.3rem,5vw,1.9rem); font-weight:700; letter-spacing:.08em; text-shadow:0 0 12px rgba(255,138,60,.9); color:#fff3d0; font-variant-numeric:tabular-nums; }
+  #pips { display:flex; gap:5px; justify-content:center; margin-top:4px; }
+  #pips i { width:11px; height:11px; transform:rotate(45deg); border:1.5px solid var(--gold); display:block; opacity:.75; }
+  #pips i.on { background:var(--gold); box-shadow:0 0 10px var(--gold); opacity:1; }
+  #btns { right:max(10px,env(safe-area-inset-right)); top:max(10px,env(safe-area-inset-top)); display:flex; gap:6px; pointer-events:auto; }
+  #btns button { padding:.5em .6em; font-size:.7rem; background:rgba(0,0,0,.45); }
+  #room { right:max(10px,env(safe-area-inset-right)); top:calc(max(10px,env(safe-area-inset-top)) + 42px); font-size:.66rem; letter-spacing:.14em; color:#9cc; text-align:right; }
+  #toast { left:50%; top:26%; transform:translate(-50%,-50%); font-size:clamp(1.3rem,6vw,2.4rem); font-weight:800; letter-spacing:.2em; font-style:italic;
+    opacity:0; white-space:nowrap; text-shadow:0 0 18px currentColor; }
+  #toast.show { animation:toast 1.7s ease-out forwards; }
+  @keyframes toast { 0%{opacity:0; transform:translate(-50%,-50%) scale(1.8); letter-spacing:.6em} 12%{opacity:1; transform:translate(-50%,-50%) scale(1); letter-spacing:.2em} 75%{opacity:1} 100%{opacity:0; transform:translate(-50%,-80%)} }
+  #labels { inset:0; overflow:hidden; }
+  #labels span { position:absolute; transform:translate(-50%,-100%); font-size:.62rem; letter-spacing:.14em; color:var(--teal); text-shadow:0 0 6px #000,0 0 6px #000; white-space:nowrap; }
+  #stickzone { left:0; top:20%; width:50%; bottom:0; pointer-events:auto; touch-action:none; display:none; }
+  #stick { position:fixed; width:124px; height:124px; margin:-62px 0 0 -62px; border:1.5px solid rgba(25,224,208,.55); border-radius:50%; display:none; pointer-events:none; background:rgba(25,224,208,.06); }
+  #knob { position:absolute; left:50%; top:50%; width:52px; height:52px; border-radius:50%; background:rgba(25,224,208,.4); border:1.5px solid var(--teal); transform:translate(-50%,-50%); }
+  #fire { right:max(22px,env(safe-area-inset-right)); bottom:max(30px,env(safe-area-inset-bottom)); width:96px; height:96px; border-radius:50%; pointer-events:auto; touch-action:none;
+    border:2px solid #4dff5a; color:#4dff5a; background:rgba(77,255,90,.1); font-weight:700; display:none; padding:0; }
+  #fire:active { background:rgba(77,255,90,.35); }
+  @media (pointer:coarse) { #stickzone, #fire { display:block; } .desk { display:none; } }
+  @media (pointer:fine) { .touch { display:none; } }
+
+  /* ---------- overlays ---------- */
+  .overlay { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.5); padding:14px; z-index:5; }
+  .overlay.show { display:flex; }
+  .overlay h2 { margin:0 0 6px; font-size:clamp(1.4rem,6vw,2rem); letter-spacing:.16em; font-style:italic; color:var(--gold); text-shadow:0 0 16px rgba(255,208,64,.7); }
+  #win-time { font-size:clamp(2.2rem,11vw,3.4rem); font-weight:800; color:#fff; text-shadow:0 0 18px var(--sun); font-variant-numeric:tabular-nums; }
+  #win-best { font-size:.75rem; color:#9cc; letter-spacing:.14em; margin-bottom:10px; min-height:1.2em; }
+
+  /* ---------- editor ---------- */
+  #editor { pointer-events:none; }
+  #editor > * { pointer-events:auto; }
+  #ed-top { position:absolute; left:0; right:0; top:0; display:flex; gap:6px; padding:max(8px,env(safe-area-inset-top)) 8px 8px; background:var(--panel); flex-wrap:wrap; align-items:center; }
+  #ed-top button, #ed-sel button { padding:.5em .7em; font-size:.7rem; }
+  #ed-seed { width:84px; padding:.45em .5em; }
+  #ed-status { font-size:.7rem; color:var(--gold); }
+  #ed-count { position:absolute; left:8px; bottom:64px; font-size:.62rem; color:#9ab; letter-spacing:.08em; pointer-events:none; text-shadow:0 0 4px #000; }
+  #ed-palette { position:absolute; left:0; right:0; bottom:0; display:flex; gap:6px; padding:8px 8px max(8px,env(safe-area-inset-bottom)); background:var(--panel); overflow-x:auto; }
+  #ed-palette button { padding:.6em .7em; font-size:.68rem; white-space:nowrap; flex:none; border-color:rgba(25,224,208,.4); }
+  #ed-palette button.on { background:var(--teal); color:#001; box-shadow:0 0 12px var(--teal); }
+  #ed-sel { position:absolute; right:8px; bottom:64px; display:none; gap:5px; background:var(--panel); padding:6px; border:1px solid rgba(255,255,255,.15); }
+  #ed-sel.show { display:flex; }
+  #ed-sel button.ob { display:none; }
+  #ed-sel.obst button.ob { display:block; }
+  #ed-dialog textarea { height:38vh; font-size:.65rem; resize:none; word-break:break-all; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="menu" class="screen show">
+  <div class="card">
+    <h1>HOVERSPEED</h1>
+    <div class="tag">FIND EVERY GOAL · TOGETHER</div>
+    <div class="row">
+      <div><label for="name">Call sign</label><input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false"></div>
+      <div style="flex:.8"><label for="seed">Sector seed</label><input id="seed" type="number" inputmode="numeric" min="1" max="999999"></div>
+      <button id="dice" class="ghost" title="Random seed" aria-label="Random seed">RND</button>
+    </div>
+    <label class="chk" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
+    <div class="stack">
+      <button id="solo" class="hot">▶ Play solo</button>
+    </div>
+    <div class="split"></div>
+    <div class="row">
+      <div><label for="code">Room code — friends type the same one</label><input id="code" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. SUNSET"></div>
+      <button id="coop" class="hot">Co-op</button>
+    </div>
+    <div class="stack">
+      <button id="edit">Level editor</button>
+    </div>
+    <div id="menu-status" role="status"></div>
+    <div class="hint desk">W/S or ↑/↓ thrust · A/D or ←/→ turn · Q/E strafe · SPACE fire · V wireframe · M mute · ESC menu</div>
+    <div class="hint touch">Left thumb steers · right thumb fires</div>
+  </div>
+</div>
+
+<div id="hud" class="screen">
+  <div id="stickzone"></div>
+  <div id="labels"></div>
+  <div id="hp"><div class="bar"><div class="fill" id="hp-fill"></div></div><div class="txt" id="hp-txt">HULL 100</div></div>
+  <canvas id="radar" width="208" height="208"></canvas>
+  <div id="top"><div id="timer">0:00.0</div><div id="pips"></div></div>
+  <div id="btns">
+    <button id="b-view" title="Toggle wireframe / solid (V)">WIRE</button>
+    <button id="b-mute" title="Mute (M)">♪</button>
+    <button id="b-menu" title="Menu (Esc)">MENU</button>
+  </div>
+  <div id="room"></div>
+  <div id="toast"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <button id="fire">FIRE</button>
+</div>
+
+<div id="editor" class="screen">
+  <div id="ed-top">
+    <button id="ed-exit" class="ghost">← Menu</button>
+    <input id="ed-seed" type="number" inputmode="numeric" aria-label="Seed">
+    <button id="ed-gen">Generate</button>
+    <button id="ed-clear" class="ghost">Clear</button>
+    <button id="ed-io" class="ghost">Import / Export</button>
+    <button id="ed-save" class="ghost">Save</button>
+    <button id="ed-play" class="hot">▶ Play</button>
+    <span id="ed-status" role="status"></span>
+  </div>
+  <div id="ed-count"></div>
+  <div id="ed-sel">
+    <button id="ed-rl" class="ob" title="Rotate left">ROT−</button>
+    <button id="ed-rr" class="ob" title="Rotate right">ROT+</button>
+    <button id="ed-sm" class="ob" title="Smaller">SIZE−</button>
+    <button id="ed-sp" class="ob" title="Bigger">SIZE+</button>
+    <button id="ed-rnd" class="ob" title="Different shape">SHAPE</button>
+    <button id="ed-del" title="Delete">DELETE</button>
+  </div>
+  <div id="ed-palette"></div>
+</div>
+
+<div id="ed-dialog" class="overlay">
+  <div class="card">
+    <label for="ed-json">Level JSON — copy it to share, or paste one and load</label>
+    <textarea id="ed-json" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:10px">
+      <button id="ed-io-copy">Copy</button><button id="ed-io-load" class="hot">Load</button><button id="ed-io-close" class="ghost">Close</button>
+    </div>
+  </div>
+</div>
+
+<div id="pause" class="overlay">
+  <div class="card">
+    <h2>PAUSED</h2>
+    <div class="hint" id="pause-info" style="margin:0 0 10px"></div>
+    <div class="stack">
+      <button id="p-resume" class="hot">Resume</button>
+      <button id="p-invite">Copy invite link</button>
+      <button id="p-restart">Restart sector</button>
+      <button id="p-quit" class="ghost">Quit to menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="win" class="overlay">
+  <div class="card" style="text-align:center">
+    <h2>SECTOR CLEARED</h2>
+    <div id="win-time">0:00.0</div>
+    <div id="win-best"></div>
+    <div class="stack">
+      <button id="w-next" class="hot">Next sector ▶</button>
+      <button id="w-again">Replay</button>
+      <button id="w-quit" class="ghost">Menu</button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="dist/main.js"></script>
+</body>
+</html>

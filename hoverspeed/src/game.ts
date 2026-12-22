@@ -1,0 +1,519 @@
+// The simulation. Trust-based co-op, same recipe as the lobbylink examples:
+// every client simulates its own craft and decides when *it* was hit; the
+// lowest-id player ("host") simulates the enemies and owns the clock.
+
+import { Vec3, TAU, angDiff, clamp, model, project } from "./math.js";
+import { ENEMY_RED, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
+import { GOAL_RADIUS, Level, PAD_HALF, World, blocked, buildWorld, clearLine, resolveCircle } from "./level.js";
+import { Camera, Renderer } from "./renderer.js";
+import { Fx } from "./fx.js";
+import { GOLD, HEAL, buildStatic, drawFloaters, drawGoal } from "./scene.js";
+import { Controls } from "./input.js";
+import { Net } from "./net.js";
+import { sfx } from "./audio.js";
+
+const SHIP_R = 1.7;
+const ACCEL = 58, TURN = 2.3;
+const BOLT_SPEED = 130, BOLT_LIFE = 1.5, FIRE_CD = 0.2;
+const EBOLT_SPEED = 70, EBOLT_LIFE = 2.6, EBOLT_DMG = 14;
+const ENEMY_HP = 3, ENEMY_RESPAWN = 24, ENEMY_SIGHT = 95;
+const RESPAWN = 3.5;
+const GREEN: Vec3 = [0.25, 1.0, 0.3];
+const EBOLT: Vec3 = [1.0, 0.4, 0.15];
+
+interface Body { x: number; z: number; vx: number; vz: number; yaw: number; roll: number; pitch: number; thr: number }
+
+interface Remote extends Body {
+  id: number; name: string; hp: number; alive: boolean;
+  tx: number; tz: number; tyaw: number; seen: number; fresh: boolean;
+}
+interface Enemy extends Body {
+  hp: number; alive: boolean; respawn: number; home: { x: number; z: number };
+  wx: number; wz: number; wt: number; think: number; target: number; cd: number; flash: number;
+  tx: number; tz: number; tyaw: number;
+}
+interface Bolt { x: number; z: number; dx: number; dz: number; yaw: number; speed: number; life: number; enemy: boolean; mine: boolean }
+
+const greenBolt = boltMesh(GREEN);
+const redBolt = boltMesh(EBOLT);
+const enemyMesh = shipMesh(ENEMY_RED);
+const teal: Mesh[] = TEALS.map((c) => shipMesh(c));
+
+export class Game {
+  world: World;
+  fx = new Fx();
+  me: Body & { hp: number; alive: boolean; respawn: number; safe: number; cd: number };
+  myId: number;
+  remotes = new Map<number, Remote>();
+  enemies: Enemy[] = [];
+  bolts: Bolt[] = [];
+  collected: boolean[];
+  elapsed = 0;
+  won = false;
+  finish = 0;
+  wonFor = 0;
+  hitPulse = 0;
+  shake = 0;
+  flash = 0;
+  healing = false;
+  private camYaw = 0;
+  private camX = 0; private camZ = 0;
+  private t = 0;
+  private sendS = 0; private sendE = 0;
+  private staticDirty = true;
+  private padBeep = 0;
+  onToast: (text: string, color?: string) => void = () => {};
+
+  constructor(public level: Level, public net: Net | null, public name: string, public gen: number) {
+    this.world = buildWorld(level);
+    this.myId = net ? net.selfId : 0;
+    this.collected = level.goals.map(() => false);
+    this.me = { x: 0, z: 0, vx: 0, vz: 0, yaw: 0, roll: 0, pitch: 0, thr: 0, hp: 100, alive: true, respawn: 0, safe: 0, cd: 0 };
+    this.spawnMe();
+    this.camYaw = this.me.yaw; this.camX = this.me.x; this.camZ = this.me.z;
+    this.enemies = level.enemies.map((h, i) => ({
+      x: h.x, z: h.z, vx: 0, vz: 0, yaw: (i * 2.4) % TAU, roll: 0, pitch: 0, thr: 0,
+      hp: ENEMY_HP, alive: true, respawn: 0, home: h, wx: h.x, wz: h.z, wt: 0, think: Math.random() * 0.3, target: -1, cd: 1 + Math.random(), flash: 0,
+      tx: h.x, tz: h.z, tyaw: 0,
+    }));
+  }
+
+  get isHost() { return !this.net || this.net.isHost(); }
+  get mask() { let m = 0; this.collected.forEach((c, i) => { if (c) m |= 1 << i; }); return m; }
+  get goalsLeft() { return this.collected.filter((c) => !c).length; }
+
+  private spawnMe() {
+    const s = this.level.spawn, m = this.me;
+    m.x = s.x + ((this.myId % 3) - 1) * 5; m.z = s.z - Math.floor(this.myId / 3) * 7;
+    const fix = resolveCircle(this.world, m.x, m.z, SHIP_R);
+    m.x = fix.x; m.z = fix.z;
+    m.vx = m.vz = 0; m.yaw = 0; m.hp = 100; m.alive = true; m.safe = 2.5;
+  }
+
+  // -------------------------------------------------------------------------
+  // physics
+  // -------------------------------------------------------------------------
+
+  private stepBody(b: Body, thrust: number, turn: number, strafe: number, accel: number, dt: number): number {
+    b.yaw -= turn * TURN * dt;
+    const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), rx = -fz, rz = fx;
+    const a = thrust * (thrust < 0 ? 0.6 : 1) * accel;
+    b.vx += (fx * a + rx * strafe * accel * 0.7) * dt;
+    b.vz += (fz * a + rz * strafe * accel * 0.7) * dt;
+    let vf = b.vx * fx + b.vz * fz, vr = b.vx * rx + b.vz * rz;
+    vf *= Math.exp(-1.1 * dt); vr *= Math.exp(-2.6 * dt);
+    b.vx = fx * vf + rx * vr; b.vz = fz * vf + rz * vr;
+    const res = resolveCircle(this.world, b.x + b.vx * dt, b.z + b.vz * dt, SHIP_R);
+    b.x = res.x; b.z = res.z;
+    let bump = 0;
+    if (res.hit) {
+      const vn = b.vx * res.nx + b.vz * res.nz;
+      if (vn < 0) { b.vx -= res.nx * vn * 1.4; b.vz -= res.nz * vn * 1.4; bump = -vn; }
+    }
+    b.roll += (clamp(turn * 0.32 + vr * 0.012, -0.5, 0.5) - b.roll) * Math.min(1, dt * 7);
+    b.pitch += (-thrust * 0.07 - b.pitch) * Math.min(1, dt * 6);
+    b.thr += (Math.max(0, thrust) - b.thr) * Math.min(1, dt * 8);
+    return bump;
+  }
+
+  private fire(x: number, z: number, yaw: number, enemy: boolean, mine: boolean) {
+    this.bolts.push({ x, z, yaw, dx: Math.sin(yaw), dz: Math.cos(yaw), speed: enemy ? EBOLT_SPEED : BOLT_SPEED, life: enemy ? EBOLT_LIFE : BOLT_LIFE, enemy, mine });
+    const d = Math.hypot(x - this.me.x, z - this.me.z), vol = clamp(1 - d / 150, 0, 1);
+    if (vol > 0.02) (enemy ? sfx.enemyShoot : sfx.shoot)(mine ? 1 : vol * 0.7);
+    this.fx.burst(x, 1.2, z, enemy ? EBOLT : GREEN, 3, 6);
+  }
+
+  private shipMatrix(b: Body, phase: number) {
+    return model(b.x, 0.6 + Math.sin(this.t * 2.6 + phase) * 0.1, b.z, b.yaw, b.pitch, b.roll);
+  }
+
+  private boom(x: number, z: number, big: number) {
+    const d = Math.hypot(x - this.me.x, z - this.me.z), k = clamp(1 - d / 140, 0, 1);
+    this.shake = Math.max(this.shake, k * big);
+    this.flash = Math.max(this.flash, k * big * 0.22);
+    sfx.derez(0.25 + k * 0.75);
+  }
+
+  private derezEnemy(e: Enemy) {
+    if (!e.alive) return;
+    e.alive = false; e.respawn = ENEMY_RESPAWN;
+    this.fx.derez(enemyMesh, this.shipMatrix(e, 0), ENEMY_RED, "explode", e.vx, e.vz);
+    this.boom(e.x, e.z, 0.8);
+  }
+
+  private derezRemote(p: Remote, style: "explode" | "ascend") {
+    this.fx.derez(teal[p.id % teal.length], this.shipMatrix(p, p.id), TEALS[p.id % TEALS.length], style, p.vx, p.vz);
+    if (style === "explode") this.boom(p.x, p.z, 0.8);
+  }
+
+  private die() {
+    const m = this.me;
+    if (!m.alive) return;
+    m.alive = false; m.respawn = RESPAWN; m.hp = 0;
+    this.fx.derez(teal[this.myId % teal.length], this.shipMatrix(m, this.myId), TEALS[this.myId % TEALS.length], "explode", m.vx, m.vz);
+    this.shake = 1.4; this.flash = 0.5;
+    sfx.derez(1);
+    this.net?.sure(["d"]);
+    this.onToast("DEREZZED", "#ff5a4a");
+  }
+
+  private collect(i: number, t: number, mine: boolean) {
+    if (i < 0 || i >= this.collected.length || this.collected[i]) return;
+    this.collected[i] = true;
+    const g = this.level.goals[i];
+    this.fx.burst(g.x, 3, g.z, GOLD, 60, 26, 0.7);
+    this.fx.ring(g.x, g.z, GOLD, 30, 0.9);
+    this.fx.ring(g.x, g.z, [1, 1, 1], 16, 0.5);
+    this.fx.column(g.x, g.z, GOLD, 0.9, 150, 3);
+    const near = Math.hypot(g.x - this.me.x, g.z - this.me.z) < 120;
+    if (mine || near) { this.flash = Math.max(this.flash, 0.3); }
+    sfx.goal();
+    const left = this.goalsLeft;
+    this.onToast(left ? `GOAL ${this.collected.length - left} / ${this.collected.length}` : "ALL GOALS FOUND", "#ffd040");
+    if (left === 0) this.win(t);
+  }
+
+  private win(t: number) {
+    if (this.won) return;
+    this.won = true; this.finish = t; this.wonFor = 0;
+    sfx.win();
+    this.flash = 0.6;
+    if (this.me.alive) {
+      this.fx.derez(teal[this.myId % teal.length], this.shipMatrix(this.me, this.myId), TEALS[this.myId % TEALS.length], "ascend");
+      this.me.alive = false;
+    }
+    for (const p of this.remotes.values()) if (p.alive) { this.derezRemote(p, "ascend"); p.alive = false; }
+    for (const e of this.enemies) if (e.alive) { e.alive = false; this.fx.derez(enemyMesh, this.shipMatrix(e, 0), ENEMY_RED, "explode"); }
+    this.bolts = [];
+  }
+
+  // -------------------------------------------------------------------------
+  // network
+  // -------------------------------------------------------------------------
+
+  onNet(from: number, m: any[]) {
+    const n = (v: any) => (typeof v === "number" && isFinite(v) ? v : 0);
+    switch (m[0]) {
+      case "s": {
+        if (m[1] !== this.gen) return;
+        let p = this.remotes.get(from);
+        if (!p) {
+          p = { id: from, name: "", x: n(m[2]), z: n(m[3]), vx: 0, vz: 0, yaw: n(m[4]), roll: 0, pitch: 0, thr: 0, hp: 100, alive: false, tx: 0, tz: 0, tyaw: 0, seen: 0, fresh: true };
+          this.remotes.set(from, p);
+        }
+        p.tx = n(m[2]); p.tz = n(m[3]); p.tyaw = n(m[4]); p.vx = n(m[5]); p.vz = n(m[6]); p.hp = n(m[7]);
+        const alive = !!m[8] && !this.won;
+        if (alive && !p.alive) { p.x = p.tx; p.z = p.tz; p.yaw = p.tyaw; if (!p.fresh) this.fx.ring(p.x, p.z, TEALS[p.id % TEALS.length], 10, 0.6); }
+        p.alive = alive; p.fresh = false; p.seen = 0;
+        p.name = String(m[11] ?? "").slice(0, 16);
+        const mask = n(m[9]);
+        for (let i = 0; i < this.collected.length; i++) if (mask & (1 << i)) this.collect(i, n(m[10]), false);
+        if (this.net && from === this.net.hostId() && !this.won && Math.abs(n(m[10]) - this.elapsed) > 0.35) this.elapsed = n(m[10]);
+        if (n(m[12]) > 0 && this.won) this.finish = Math.min(this.finish, n(m[12]));
+        break;
+      }
+      case "e": {
+        if (m[1] !== this.gen || this.isHost || !this.net || from !== this.net.hostId() || !Array.isArray(m[2])) return;
+        m[2].forEach((s: any, i: number) => {
+          const e = this.enemies[i];
+          if (!e || !Array.isArray(s)) return;
+          e.tx = n(s[0]); e.tz = n(s[1]); e.tyaw = n(s[2]); e.hp = n(s[3]);
+          if (e.hp > 0 && !e.alive && !this.won) { e.alive = true; e.x = e.tx; e.z = e.tz; e.yaw = e.tyaw; this.fx.ring(e.x, e.z, ENEMY_RED, 10, 0.6); }
+          else if (e.hp <= 0 && e.alive) this.derezEnemy(e);
+        });
+        break;
+      }
+      case "f": if (m[1] === this.gen && !this.won) this.fire(n(m[2]), n(m[3]), n(m[4]), false, false); break;
+      case "ef": if (m[1] === this.gen && !this.won && !this.isHost) { this.fire(n(m[2]), n(m[3]), n(m[4]), true, false); const e = this.enemies[n(m[5])]; if (e) e.flash = 0.15; } break;
+      case "g": if (m[1] === this.gen) this.collect(n(m[2]), n(m[3]), false); break;
+      case "d": { const p = this.remotes.get(from); if (p && p.alive) { this.derezRemote(p, "explode"); p.alive = false; } break; }
+      case "ek": { const e = this.enemies[n(m[2])]; if (m[1] === this.gen && e) this.derezEnemy(e); break; }
+    }
+  }
+
+  dropRemote(id: number) {
+    const p = this.remotes.get(id);
+    if (p && p.alive) this.derezRemote(p, "ascend");
+    this.remotes.delete(id);
+  }
+
+  // -------------------------------------------------------------------------
+  // update
+  // -------------------------------------------------------------------------
+
+  update(dt: number, c: Controls) {
+    this.t += dt;
+    const m = this.me, w = this.world;
+    if (!this.won) this.elapsed += dt; else this.wonFor += dt;
+    this.hitPulse = Math.max(0, this.hitPulse - dt * 1.15);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    this.flash = Math.max(0, this.flash - dt * 2.5);
+
+    // --- my craft
+    this.healing = false;
+    if (m.alive) {
+      const bump = this.stepBody(m, c.thrust, c.turn, c.strafe, ACCEL, dt);
+      if (bump > 8) { this.shake = Math.max(this.shake, Math.min(0.6, bump / 60)); sfx.thud(Math.min(1, bump / 30)); this.fx.burst(m.x, 1, m.z, [1, 0.8, 0.5], 6, 10); }
+      m.safe = Math.max(0, m.safe - dt);
+      m.cd -= dt;
+      if (c.fire && m.cd <= 0) {
+        m.cd = FIRE_CD;
+        const x = m.x + Math.sin(m.yaw) * 3.4, z = m.z + Math.cos(m.yaw) * 3.4;
+        this.fire(x, z, m.yaw, false, true);
+        this.net?.sure(["f", this.gen, +x.toFixed(2), +z.toFixed(2), +m.yaw.toFixed(3)]);
+      }
+      for (const p of this.level.pads) {
+        if (Math.abs(m.x - p.x) < PAD_HALF && Math.abs(m.z - p.z) < PAD_HALF && m.hp < 100) {
+          m.hp = Math.min(100, m.hp + 30 * dt);
+          this.healing = true;
+          if (Math.random() < dt * 40) this.fx.spark(p.x + (Math.random() - 0.5) * PAD_HALF * 2, 0.1, p.z + (Math.random() - 0.5) * PAD_HALF * 2, 0, 5 + Math.random() * 5, 0, HEAL, 0.9, 0.16);
+          if ((this.padBeep -= dt) <= 0) { this.padBeep = 0.22; sfx.heal(); }
+        }
+      }
+      for (let i = 0; i < this.level.goals.length; i++) {
+        const g = this.level.goals[i];
+        if (!this.collected[i] && Math.hypot(m.x - g.x, m.z - g.z) < GOAL_RADIUS + 1) {
+          const at = +this.elapsed.toFixed(2);
+          this.net?.sure(["g", this.gen, i, at]);
+          this.collect(i, at, true);
+        }
+      }
+    } else if (!this.won) {
+      m.respawn -= dt;
+      if (m.respawn <= 0) {
+        this.spawnMe();
+        sfx.respawn();
+        this.fx.ring(m.x, m.z, TEALS[this.myId % TEALS.length], 14, 0.8);
+        this.fx.column(m.x, m.z, TEALS[this.myId % TEALS.length], 0.7, 40, 2);
+      }
+    }
+    if (m.alive) this.thrusterTrail(m, [0.5, 1, 1], dt);
+
+    // --- other players (dead-reckon, ease toward the last snapshot)
+    for (const p of this.remotes.values()) {
+      p.seen += dt;
+      p.tx += p.vx * dt; p.tz += p.vz * dt;
+      const k = Math.min(1, dt * 10);
+      const turn = angDiff(p.tyaw, p.yaw);
+      p.x += (p.tx - p.x) * k; p.z += (p.tz - p.z) * k; p.yaw += turn * k;
+      p.roll += (clamp(-turn * 2.5, -0.5, 0.5) - p.roll) * Math.min(1, dt * 7);
+      p.thr = clamp(Math.hypot(p.vx, p.vz) / 40, 0, 1);
+      if (p.alive) this.thrusterTrail(p, [0.5, 1, 1], dt);
+    }
+    for (const [id, p] of this.remotes) if (p.seen > 8) { void p; this.dropRemote(id); }
+
+    // --- enemies
+    if (this.isHost) this.runEnemies(dt);
+    else for (const e of this.enemies) {
+      if (!e.alive) continue;
+      const k = Math.min(1, dt * 8), ox = e.x, oz = e.z;
+      e.x += (e.tx - e.x) * k; e.z += (e.tz - e.z) * k;
+      e.vx = (e.x - ox) / Math.max(dt, 1e-3); e.vz = (e.z - oz) / Math.max(dt, 1e-3);
+      const turn = angDiff(e.tyaw, e.yaw);
+      e.yaw += turn * k;
+      e.roll += (clamp(-turn * 2.5, -0.5, 0.5) - e.roll) * Math.min(1, dt * 7);
+      e.thr = clamp(Math.hypot(e.vx, e.vz) / 25, 0, 1);
+    }
+    for (const e of this.enemies) { e.flash = Math.max(0, e.flash - dt); if (e.alive) this.thrusterTrail(e, [1, 0.5, 0.2], dt); }
+
+    // --- bolts
+    for (const b of this.bolts) {
+      b.life -= dt;
+      const step = b.speed * dt, n = Math.max(1, Math.ceil(step / 1.5));
+      for (let i = 0; i < n && b.life > 0; i++) {
+        b.x += (b.dx * step) / n; b.z += (b.dz * step) / n;
+        if (blocked(w, b.x, b.z, 0.45)) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, b.enemy ? EBOLT : GREEN, 10, 12); break; }
+        if (b.enemy) {
+          if (m.alive && Math.hypot(b.x - m.x, b.z - m.z) < 2.3) {
+            b.life = 0;
+            this.fx.burst(b.x, 1.3, b.z, EBOLT, 18, 16);
+            if (m.safe <= 0) {
+              m.hp -= EBOLT_DMG;
+              this.hitPulse = 1; this.shake = Math.max(this.shake, 0.8);
+              m.vx += b.dx * 9; m.vz += b.dz * 9;
+              sfx.hit();
+              if (m.hp <= 0) this.die();
+            }
+            break;
+          }
+          for (const p of this.remotes.values()) if (p.alive && Math.hypot(b.x - p.x, b.z - p.z) < 2.3) { b.life = 0; this.fx.burst(b.x, 1.3, b.z, EBOLT, 14, 14); break; }
+        } else {
+          for (let ei = 0; ei < this.enemies.length; ei++) {
+            const e = this.enemies[ei];
+            if (!e.alive || Math.hypot(b.x - e.x, b.z - e.z) > 2.5) continue;
+            b.life = 0; e.flash = 0.12;
+            this.fx.burst(b.x, 1.3, b.z, GREEN, 16, 16);
+            if (this.isHost) {
+              e.hp--; e.target = -2; // woken up: look around immediately
+              e.think = 0;
+              if (e.hp <= 0) { this.derezEnemy(e); this.net?.sure(["ek", this.gen, ei]); }
+            }
+            break;
+          }
+        }
+      }
+    }
+    this.bolts = this.bolts.filter((b) => b.life > 0);
+
+    this.fx.update(dt);
+
+    // --- camera follow
+    const k = Math.min(1, dt * 5);
+    if (m.alive) { this.camYaw += angDiff(m.yaw, this.camYaw) * k; this.camX = m.x; this.camZ = m.z; }
+    else if (this.won) this.camYaw += dt * 0.25;
+
+    // --- broadcast
+    if (this.net) {
+      if ((this.sendS -= dt) <= 0) {
+        this.sendS = 1 / 15;
+        const r1 = (v: number) => Math.round(v * 10) / 10;
+        this.net.fast(["s", this.gen, r1(m.x), r1(m.z), +m.yaw.toFixed(3), r1(m.vx), r1(m.vz), Math.round(m.hp), m.alive ? 1 : 0, this.mask, +this.elapsed.toFixed(2), this.name, this.won ? this.finish : 0]);
+      }
+      if (this.isHost && (this.sendE -= dt) <= 0) {
+        this.sendE = 0.1;
+        this.net.fast(["e", this.gen, this.enemies.map((e) => [Math.round(e.x * 10) / 10, Math.round(e.z * 10) / 10, +e.yaw.toFixed(2), e.alive ? e.hp : 0])]);
+      }
+    }
+  }
+
+  private thrusterTrail(b: Body, col: Vec3, dt: number) {
+    if (b.thr < 0.15 || Math.random() > dt * 70 * b.thr) return;
+    const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), s = Math.random() < 0.5 ? 0.42 : -0.42;
+    this.fx.spark(b.x - fx * 2.6 - fz * s, 1.05, b.z - fz * 2.6 + fx * s, b.vx - fx * 9 + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 1.5, b.vz - fz * 9 + (Math.random() - 0.5) * 2, col, 0.22 + Math.random() * 0.2, 0.2);
+  }
+
+  private runEnemies(dt: number) {
+    const w = this.world, m = this.me;
+    const targets: { id: number; x: number; z: number }[] = [];
+    if (m.alive) targets.push({ id: this.myId, x: m.x, z: m.z });
+    for (const p of this.remotes.values()) if (p.alive) targets.push({ id: p.id, x: p.x, z: p.z });
+
+    this.enemies.forEach((e, ei) => {
+      if (!e.alive) {
+        if (this.won) return;
+        e.respawn -= dt;
+        if (e.respawn <= 0 && !targets.some((t) => Math.hypot(t.x - e.home.x, t.z - e.home.z) < 50)) {
+          e.alive = true; e.hp = ENEMY_HP; e.x = e.home.x; e.z = e.home.z; e.vx = e.vz = 0; e.target = -1; e.cd = 1.5;
+          this.fx.ring(e.x, e.z, ENEMY_RED, 10, 0.6);
+        }
+        return;
+      }
+      e.cd -= dt; e.wt -= dt;
+      if ((e.think -= dt) <= 0) {
+        e.think = 0.25;
+        const sight = e.target === -2 ? ENEMY_SIGHT * 1.8 : ENEMY_SIGHT;
+        let best = -1, bd = sight;
+        for (const t of targets) {
+          const d = Math.hypot(t.x - e.x, t.z - e.z);
+          if (d < bd && clearLine(w, e.x, e.z, t.x, t.z)) { bd = d; best = t.id; }
+        }
+        e.target = best;
+        if (best < 0 && (e.wt <= 0 || Math.hypot(e.wx - e.x, e.wz - e.z) < 6)) {
+          for (let i = 0; i < 8; i++) {
+            const a = Math.random() * TAU, d = 15 + Math.random() * 45;
+            const x = e.home.x + Math.sin(a) * d, z = e.home.z + Math.cos(a) * d;
+            if (!blocked(w, x, z, 3)) { e.wx = x; e.wz = z; break; }
+          }
+          e.wt = 6 + Math.random() * 5;
+        }
+      }
+      const t = targets.find((q) => q.id === e.target);
+      let gx = e.wx, gz = e.wz, thrust = 0.55;
+      if (t) {
+        gx = t.x; gz = t.z;
+        const d = Math.hypot(gx - e.x, gz - e.z);
+        thrust = d > 42 ? 0.9 : d < 20 ? -0.7 : 0.15;
+      }
+      let want = Math.atan2(gx - e.x, gz - e.z);
+      // steer around whatever is straight ahead
+      const fx = Math.sin(e.yaw), fz = Math.cos(e.yaw);
+      if (thrust > 0 && blocked(w, e.x + fx * 9, e.z + fz * 9, 1.8)) {
+        const l = blocked(w, e.x + Math.sin(e.yaw + 0.9) * 9, e.z + Math.cos(e.yaw + 0.9) * 9, 1.8);
+        want = e.yaw + (l ? -1.3 : 1.3);
+        thrust = Math.min(thrust, 0.4);
+        if (!t) e.wt -= dt * 3;
+      }
+      const diff = angDiff(want, e.yaw);
+      const turn = clamp(-diff * 3, -1, 1);
+      this.stepBody(e, thrust, turn * 0.85, 0, 30, dt);
+      if (t && e.cd <= 0 && Math.abs(diff) < 0.14) {
+        e.cd = 1.1 + Math.random() * 0.9;
+        const yaw = e.yaw + (Math.random() - 0.5) * 0.09;
+        const x = e.x + Math.sin(e.yaw) * 3.4, z = e.z + Math.cos(e.yaw) * 3.4;
+        this.fire(x, z, yaw, true, false);
+        e.flash = 0.15;
+        this.net?.sure(["ef", this.gen, +x.toFixed(2), +z.toFixed(2), +yaw.toFixed(3), ei]);
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // draw
+  // -------------------------------------------------------------------------
+
+  camera(aspect: number): Camera {
+    const m = this.me;
+    const speed = m.alive ? Math.hypot(m.vx, m.vz) : 0;
+    let fov = 1.12 + clamp(speed / 55, 0, 1) * 0.22;
+    if (aspect < 1) fov = Math.min(1.9, 2 * Math.atan(Math.tan(fov / 2) / Math.max(0.5, aspect) * 0.8));
+    const fx = Math.sin(this.camYaw), fz = Math.cos(this.camYaw);
+    const sh = this.shake + this.hitPulse * 0.5;
+    const jx = (Math.random() - 0.5) * sh * 1.2, jy = (Math.random() - 0.5) * sh * 0.9;
+    const back = m.alive ? 9.5 : this.won ? 30 : 17, up = m.alive ? 4.3 : this.won ? 13 : 8;
+    this.camBack += (back - this.camBack) * 0.05; this.camUp += (up - this.camUp) * 0.05;
+    return {
+      eye: [this.camX - fx * this.camBack - fz * jx, this.camUp + jy, this.camZ - fz * this.camBack + fx * jx],
+      target: [this.camX + fx * 10, 1.9 + jy * 0.5, this.camZ + fz * 10],
+      up: [0, 1, 0], fov, fogScale: 1,
+    };
+  }
+  private camBack = 9.5; private camUp = 4.3;
+
+  draw(r: Renderer) {
+    if (this.staticDirty) { r.setStatic(buildStatic(this.world)); this.staticDirty = false; }
+    const t = this.t;
+    r.begin();
+    r.setCamera(this.camera(r.width / r.height));
+    drawFloaters(r, this.world, t);
+    this.level.goals.forEach((g, i) => drawGoal(r, g.x, g.z, t, this.collected[i], i * 1.7));
+    for (const p of this.level.pads) {
+      const a = 0.1 + 0.07 * Math.sin(t * 3 + p.x), s = PAD_HALF;
+      r.addQuad([p.x - s, 0.09, p.z - s], [p.x + s, 0.09, p.z - s], [p.x + s, 0.09, p.z + s], [p.x - s, 0.09, p.z + s], HEAL, a);
+    }
+
+    const ship = (b: Body, mesh: Mesh, col: Vec3, phase: number, glow: number) => {
+      r.mesh(mesh, this.shipMatrix(b, phase), 1, glow);
+      const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), sw = 1.7;
+      const q = (f: number, s: number): Vec3 => [b.x + fx * f - fz * s, 0.06, b.z + fz * f + fx * s];
+      r.addQuad(q(3.2, -sw * 0.6), q(3.2, sw * 0.6), q(-2.9, sw), q(-2.9, -sw), col, 0.1);
+      if (b.thr > 0.1) {
+        r.sprite(b.x - fx * 2.75, 1.12, b.z - fz * 2.75, 0.3 + b.thr * 0.25, [1, 0.7, 0.3], 0.45 * b.thr);
+      }
+    };
+    const m = this.me;
+    if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, this.healing ? 0.5 : 0);
+    for (const p of this.remotes.values()) if (p.alive) ship(p, teal[p.id % teal.length], TEALS[p.id % TEALS.length], p.id, 0);
+    for (const e of this.enemies) if (e.alive) ship(e, enemyMesh, ENEMY_RED, e.home.x, e.flash > 0 ? 1.2 : 0);
+
+    for (const b of this.bolts) {
+      r.mesh(b.enemy ? redBolt : greenBolt, model(b.x, 1.3, b.z, b.yaw, 0, t * 9 + b.x), 1.6);
+      r.sprite(b.x, 1.3, b.z, 0.95, b.enemy ? EBOLT : GREEN, 0.22);
+    }
+    this.fx.draw(r);
+  }
+
+  /** Screen-space name tags for the other players. */
+  labels(r: Renderer): { name: string; x: number; y: number }[] {
+    const out: { name: string; x: number; y: number }[] = [];
+    for (const p of this.remotes.values()) {
+      if (!p.alive) continue;
+      const s = project(r.vp, p.x, 3.4, p.z);
+      if (s && s[2] < 260 && Math.abs(s[0]) < 1.1 && Math.abs(s[1]) < 1.1) out.push({ name: p.name || `P${p.id + 1}`, x: (s[0] * 0.5 + 0.5) * 100, y: (1 - (s[1] * 0.5 + 0.5)) * 100 });
+    }
+    return out;
+  }
+
+  get viewYaw() { return this.camYaw; }
+  get viewX() { return this.camX; }
+  get viewZ() { return this.camZ; }
+}

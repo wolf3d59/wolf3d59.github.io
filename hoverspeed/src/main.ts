@@ -1,0 +1,361 @@
+// Entry point: menu, HUD, room flow, and the frame loop.
+
+import { model } from "./math.js";
+import { TEALS, shipMesh } from "./mesh.js";
+import { Level, World, buildWorld, generateLevel, validateLevel } from "./level.js";
+import { Renderer } from "./renderer.js";
+import { buildStatic, drawFloaters, drawGoal } from "./scene.js";
+import { Game } from "./game.js";
+import { Editor, CUSTOM_KEY } from "./editor.js";
+import { Net, lobbyErrorText } from "./net.js";
+import { initInput, readControls } from "./input.js";
+import { muted, setMuted, sfx, unlockAudio } from "./audio.js";
+
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } },
+};
+
+let renderer: Renderer;
+try {
+  renderer = new Renderer($<HTMLCanvasElement>("view"));
+} catch (e) {
+  $("menu-status").textContent = "This browser cannot start WebGL, which the game needs.";
+  throw e;
+}
+
+type Mode = "menu" | "game" | "editor";
+let mode: Mode = "menu";
+let wire = store.get("hoverspeed.wire") === "1";
+let game: Game | null = null;
+let net: Net | null = null;
+let editor: Editor | null = null;
+let paused = false;
+let winShown = false;
+let fromEditor = false;
+let attract: World | null = null;
+let attractSeed = -1;
+let helloTimer = 0;
+let lastHello = 0;
+const menuShip = shipMesh(TEALS[0]);
+
+// ---------------------------------------------------------------------------
+// menu fields
+// ---------------------------------------------------------------------------
+
+const nameIn = $<HTMLInputElement>("name"), seedIn = $<HTMLInputElement>("seed"), codeIn = $<HTMLInputElement>("code"), customIn = $<HTMLInputElement>("custom");
+const params = new URLSearchParams(location.search);
+nameIn.value = store.get("hoverspeed.name") || "PILOT-" + Math.floor(100 + Math.random() * 900);
+seedIn.value = params.get("seed") || store.get("hoverspeed.seed") || String(1 + Math.floor(Math.random() * 9999));
+codeIn.value = (params.get("room") || "").toUpperCase();
+
+function customLevel(): Level | null {
+  const raw = store.get(CUSTOM_KEY);
+  if (!raw) return null;
+  try { return validateLevel(JSON.parse(raw)); } catch { return null; }
+}
+function refreshCustom() { $("custom-row").classList.toggle("show", !!customLevel()); if (!customLevel()) customIn.checked = false; }
+refreshCustom();
+
+const seedValue = () => Math.max(1, Math.min(999999, parseInt(seedIn.value, 10) || 1));
+function chosenLevel(): Level {
+  const c = customIn.checked ? customLevel() : null;
+  return c ?? generateLevel(seedValue());
+}
+const status = (s: string) => { $("menu-status").textContent = s; };
+const pilot = () => (nameIn.value.trim() || "PILOT").slice(0, 14);
+
+function show(m: Mode) {
+  mode = m;
+  $("menu").classList.toggle("show", m === "menu");
+  $("hud").classList.toggle("show", m === "game");
+  $("editor").classList.toggle("show", m === "editor");
+  for (const id of ["pause", "win", "ed-dialog"]) $(id).classList.remove("show");
+  paused = false; winShown = false;
+  if (m === "menu") { attractSeed = -1; refreshCustom(); }
+}
+
+// ---------------------------------------------------------------------------
+// starting / leaving games
+// ---------------------------------------------------------------------------
+
+function startGame(level: Level, gen: number, elapsed = 0, mask = 0) {
+  game = new Game(level, net, pilot(), gen);
+  game.elapsed = elapsed;
+  game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
+  game.onToast = toast;
+  const pips = $("pips");
+  pips.innerHTML = "";
+  level.goals.forEach(() => pips.appendChild(document.createElement("i")));
+  $("room").textContent = net ? `ROOM ${net.code}` : level.name.toUpperCase();
+  show("game");
+  toast(level.name.toUpperCase(), "#19e0d0");
+}
+
+function leave() {
+  net?.close();
+  net = null; game = null;
+  clearInterval(helloTimer);
+  if (fromEditor) { fromEditor = false; openEditor(); } else show("menu");
+}
+
+/** Start a different level for everyone in the room. */
+function switchLevel(level: Level) {
+  const gen = (game?.gen ?? 0) + 1;
+  startGame(level, gen);
+  net?.sure(["lvl", gen, level, 0, 0]);
+}
+
+async function joinRoom() {
+  const code = codeIn.value.trim().toUpperCase();
+  if (!/^[A-Za-z0-9_-]{4,24}$/.test(code)) { status("Room codes are 4–24 letters, digits, - or _."); codeIn.focus(); return; }
+  status("Connecting to the lobby…");
+  store.set("hoverspeed.name", pilot());
+  let n: Net;
+  try { n = await Net.connect(code); } catch (e) { status(lobbyErrorText(e)); return; }
+  if (mode !== "menu") { n.close(); return; }
+  net = n;
+  history.replaceState(null, "", location.pathname + "?room=" + encodeURIComponent(code));
+  n.onMessage = onNet;
+  n.onLeave = (id) => game?.dropRemote(id);
+  n.onFatal = (why) => { leave(); status("Disconnected: " + why); };
+  if (n.others().length === 0) {
+    status("");
+    startGame(chosenLevel(), 1);
+    return;
+  }
+  // someone is already playing: ask for their level until one answers
+  status("Syncing the level from the room…");
+  let tries = 0;
+  const ask = () => {
+    if (!net || game) { clearInterval(helloTimer); return; }
+    if (++tries > 16) { clearInterval(helloTimer); status(""); startGame(chosenLevel(), 1); return; }
+    net.sure(["hello"]);
+  };
+  ask();
+  helloTimer = window.setInterval(ask, 750);
+}
+
+function onNet(from: number, m: any[]) {
+  if (!net) return;
+  if (m[0] === "hello") {
+    // answered by the lowest id that is not the one asking
+    if (game && Math.min(net.selfId, ...net.others().filter((i) => i !== from)) === net.selfId) {
+      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask], from);
+    }
+    return;
+  }
+  if (m[0] === "lvl") {
+    const gen = typeof m[1] === "number" ? m[1] : 0;
+    if (game && (gen < game.gen || (gen === game.gen && (from > net.selfId || JSON.stringify(m[2]) === JSON.stringify(game.level))))) return;
+    let level: Level;
+    try { level = validateLevel(m[2]); } catch { return; }
+    clearInterval(helloTimer);
+    status("");
+    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0);
+    return;
+  }
+  if (!game) return;
+  // a peer is on a newer level than us: ask for it
+  if (m[0] === "s" && typeof m[1] === "number" && m[1] > game.gen && performance.now() - lastHello > 1000) {
+    lastHello = performance.now();
+    net.sure(["hello"], from);
+  }
+  game.onNet(from, m);
+}
+
+function openEditor() {
+  editor?.destroy();
+  editor = new Editor(renderer, customLevel() ?? generateLevel(seedValue()), (l) => {
+    fromEditor = true;
+    editor?.destroy(); editor = null;
+    startGame(l, 1);
+  }, () => { editor?.destroy(); editor = null; show("menu"); });
+  show("editor");
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+
+function fmt(t: number) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s < 10 ? "0" : ""}${s.toFixed(1)}`;
+}
+function toast(text: string, color = "#fff") {
+  const el = $("toast");
+  el.textContent = text;
+  el.style.color = color;
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+}
+
+const radar = $<HTMLCanvasElement>("radar"), rc = radar.getContext("2d")!;
+function drawRadar(g: Game) {
+  const S = radar.width, c = S / 2, R = c - 6, range = 150;
+  rc.clearRect(0, 0, S, S);
+  rc.fillStyle = "rgba(4,2,10,.6)";
+  rc.strokeStyle = "rgba(25,224,208,.7)";
+  rc.lineWidth = 2;
+  rc.beginPath(); rc.arc(c, c, R, 0, 7); rc.fill(); rc.stroke();
+  rc.strokeStyle = "rgba(25,224,208,.2)";
+  rc.beginPath(); rc.arc(c, c, R / 2, 0, 7); rc.moveTo(c, c - R); rc.lineTo(c, c + R); rc.moveTo(c - R, c); rc.lineTo(c + R, c); rc.stroke();
+  const sn = Math.sin(g.viewYaw), cs = Math.cos(g.viewYaw);
+  const dot = (x: number, z: number, col: string, size: number, shape: "sq" | "di" | "tri", edge: boolean) => {
+    const dx = x - g.viewX, dz = z - g.viewZ;
+    let f = dx * sn + dz * cs, r = -dx * cs + dz * sn;
+    const d = Math.hypot(f, r);
+    if (d > range) { if (!edge) return; f *= range / d; r *= range / d; }
+    const px = c + (r / range) * R, py = c - (f / range) * R;
+    rc.fillStyle = col;
+    rc.beginPath();
+    if (shape === "sq") rc.rect(px - size, py - size, size * 2, size * 2);
+    else if (shape === "di") { rc.moveTo(px, py - size * 1.4); rc.lineTo(px + size * 1.4, py); rc.lineTo(px, py + size * 1.4); rc.lineTo(px - size * 1.4, py); }
+    else { rc.moveTo(px, py - size * 1.5); rc.lineTo(px + size * 1.3, py + size); rc.lineTo(px - size * 1.3, py + size); }
+    rc.fill();
+  };
+  for (const p of g.level.pads) dot(p.x, p.z, "#2dff66", 4, "sq", false);
+  g.level.goals.forEach((p, i) => { if (!g.collected[i]) dot(p.x, p.z, "#ffd040", 5, "di", true); });
+  for (const e of g.enemies) if (e.alive) dot(e.x, e.z, "#ff4030", 4, "tri", false);
+  for (const p of g.remotes.values()) if (p.alive) dot(p.x, p.z, "#7ff", 4.5, "tri", true);
+  rc.fillStyle = "#fff";
+  rc.beginPath(); rc.moveTo(c, c - 9); rc.lineTo(c + 6, c + 6); rc.lineTo(c - 6, c + 6); rc.fill();
+}
+
+let hudHp = -1, hudT = "";
+function updateHud(g: Game) {
+  const hp = Math.max(0, Math.round(g.me.hp));
+  if (hp !== hudHp) {
+    hudHp = hp;
+    $("hp-fill").style.width = hp + "%";
+    $("hp-txt").textContent = g.me.alive || g.won ? `HULL ${hp}` : "REZZING…";
+  }
+  const t = fmt(g.won ? g.finish : g.elapsed);
+  if (t !== hudT) { hudT = t; $("timer").textContent = t; }
+  const pips = $("pips").children;
+  for (let i = 0; i < pips.length; i++) pips[i].classList.toggle("on", !!g.collected[i]);
+  drawRadar(g);
+  const labels = g.labels(renderer), box = $("labels");
+  while (box.children.length > labels.length) box.lastChild!.remove();
+  while (box.children.length < labels.length) box.appendChild(document.createElement("span"));
+  labels.forEach((l, i) => {
+    const s = box.children[i] as HTMLElement;
+    if (s.textContent !== l.name) s.textContent = l.name;
+    s.style.left = l.x + "%"; s.style.top = l.y + "%";
+  });
+  if (net) {
+    const txt = `ROOM ${net.code} · ${net.others().length + 1} PILOT${net.others().length ? "S" : ""}`;
+    if ($("room").textContent !== txt) $("room").textContent = txt;
+  }
+  if (g.won && !winShown && g.wonFor > 3) {
+    winShown = true;
+    $("win-time").textContent = fmt(g.finish);
+    let best = "";
+    if (g.level.name.startsWith("Sector")) {
+      const key = "hoverspeed.best." + g.level.seed, prev = parseFloat(store.get(key) || "");
+      if (!(prev <= g.finish)) { store.set(key, g.finish.toFixed(2)); best = isFinite(prev) ? `NEW BEST · WAS ${fmt(prev)}` : "FIRST CLEAR"; }
+      else best = `BEST ${fmt(prev)}`;
+    }
+    $("win-best").textContent = best;
+    $("win").classList.add("show");
+  }
+}
+
+// ---------------------------------------------------------------------------
+// buttons & keys
+// ---------------------------------------------------------------------------
+
+function setWire(w: boolean) {
+  wire = w;
+  store.set("hoverspeed.wire", w ? "1" : "0");
+  $("b-view").textContent = w ? "SOLID" : "WIRE";
+}
+setWire(wire);
+function setPause(p: boolean) {
+  if (mode !== "game" || winShown) return;
+  paused = p;
+  $("pause").classList.toggle("show", p);
+  $("pause").querySelector("h2")!.textContent = net ? "MENU" : "PAUSED";
+  $("pause-info").textContent = net ? `Room ${net.code} — the game keeps running for everyone.` : "";
+  $("p-invite").style.display = net ? "" : "none";
+}
+const nextLevel = (): Level => generateLevel(game && game.level.name.startsWith("Sector") ? game.level.seed + 1 : 1 + Math.floor(Math.random() * 9999));
+
+$("dice").onclick = () => { seedIn.value = String(1 + Math.floor(Math.random() * 9999)); customIn.checked = false; };
+$("solo").onclick = () => { unlockAudio(); store.set("hoverspeed.name", pilot()); store.set("hoverspeed.seed", String(seedValue())); status(""); startGame(chosenLevel(), 1); };
+$("coop").onclick = () => { unlockAudio(); store.set("hoverspeed.seed", String(seedValue())); void joinRoom(); };
+$("edit").onclick = () => { unlockAudio(); openEditor(); };
+codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
+$("b-view").onclick = () => setWire(!wire);
+$("b-mute").onclick = () => { setMuted(!muted); $("b-mute").style.opacity = muted ? "0.4" : "1"; };
+$("b-menu").onclick = () => setPause(!paused);
+$("p-resume").onclick = () => setPause(false);
+$("p-quit").onclick = leave;
+$("p-restart").onclick = () => { if (game) switchLevel(game.level); };
+$("p-invite").onclick = () => {
+  if (!net) return;
+  const url = location.origin + location.pathname + "?room=" + encodeURIComponent(net.code);
+  navigator.clipboard?.writeText(url).then(() => { $("pause-info").textContent = "Invite link copied."; }, () => { $("pause-info").textContent = url; });
+};
+$("w-next").onclick = () => switchLevel(nextLevel());
+$("w-again").onclick = () => { if (game) switchLevel(game.level); };
+$("w-quit").onclick = leave;
+
+initInput($("stickzone"), $("stick"), $("knob"), $("fire"), (code) => {
+  unlockAudio();
+  if (code === "KeyV" || code === "Tab") setWire(!wire);
+  else if (code === "KeyM") $("b-mute").click();
+  else if (code === "Escape" || code === "KeyP") setPause(!paused);
+});
+window.addEventListener("pointerdown", unlockAudio, { once: true });
+window.addEventListener("pagehide", () => net?.close());
+
+// ---------------------------------------------------------------------------
+// frame loop
+// ---------------------------------------------------------------------------
+
+let last = performance.now(), clock = 0;
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const raw = (now - last) / 1000;
+  last = now;
+  const dt = Math.min(0.05, Math.max(0, raw));
+  clock += dt;
+  renderer.resize();
+  if (raw < 0.25) renderer.perf(raw);
+  let hit = 0, flash = 0;
+
+  if (mode === "game" && game) {
+    if (!paused || net) {
+      // fixed-size substeps, so a slow device still runs the world in real time
+      const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false } : readControls();
+      for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
+    }
+    game.draw(renderer);
+    hit = game.hitPulse; flash = game.flash;
+    updateHud(game);
+  } else if (mode === "editor" && editor) {
+    editor.draw(dt);
+  } else {
+    // attract mode: a slow drift through the sector the seed field describes
+    const seed = customIn.checked ? 0 : seedValue();
+    if (!attract || seed !== attractSeed) {
+      attractSeed = seed;
+      attract = buildWorld(chosenLevel());
+      renderer.setStatic(buildStatic(attract));
+    }
+    const l = attract.level, sp = l.spawn, a = clock * 0.06;
+    renderer.begin();
+    renderer.setCamera({ eye: [sp.x + Math.sin(a * 3) * 4, 9 + Math.sin(clock * 0.21) * 3, sp.z - 22], target: [sp.x + Math.sin(a * 2) * 10, 12, sp.z + 60], up: [0, 1, 0], fov: 1.15, fogScale: 1 });
+    drawFloaters(renderer, attract, clock);
+    l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
+    renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
+  }
+  renderer.render({ wire, hit, flash, time: clock, tint: [1, 0.12, 0.08] });
+}
+requestAnimationFrame(frame);
+
+// debugging / automated test hooks
+(window as any).hoverspeed = { get game() { return game; }, get editor() { return editor; }, get net() { return net; }, renderer, setWire, sfx };

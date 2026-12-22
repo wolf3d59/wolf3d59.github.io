@@ -1,0 +1,396 @@
+// Low-poly mesh building: flat-shaded polygons plus an outline edge list
+// (the edges are what the wireframe mode draws).
+
+import { Mat4, Vec3, cross, norm, sub, rng, TAU, model } from "./math.js";
+
+export const TRI_STRIDE = 10; // pos3 normal3 rgb3 emissive1
+export const LIN_STRIDE = 10; // a3 b3 rgb3 flag1  (flag 1 = also drawn in solid mode)
+
+export class Mesh {
+  tri: number[] = [];
+  lin: number[] = [];
+  /** Interior point of the solid being built; face normals point away from it. */
+  center: Vec3 = [0, 0, 0];
+  private seen = new Set<string>();
+
+  /** Convex polygon (fan triangulated), flat normal, outlined. */
+  poly(pts: Vec3[], col: Vec3, emis = 0, outline = true, lineCol?: Vec3): this {
+    let n = norm(cross(sub(pts[1], pts[0]), sub(pts[2], pts[0])));
+    const c = this.center;
+    const mid: Vec3 = [0, 0, 0];
+    for (const p of pts) { mid[0] += p[0] / pts.length; mid[1] += p[1] / pts.length; mid[2] += p[2] / pts.length; }
+    if (n[0] * (mid[0] - c[0]) + n[1] * (mid[1] - c[1]) + n[2] * (mid[2] - c[2]) < 0) n = [-n[0], -n[1], -n[2]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      for (const p of [pts[0], pts[i], pts[i + 1]]) {
+        this.tri.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], emis);
+      }
+    }
+    if (outline) {
+      const lc = lineCol ?? brighten(col);
+      for (let i = 0; i < pts.length; i++) this.line(pts[i], pts[(i + 1) % pts.length], lc);
+    }
+    return this;
+  }
+
+  line(a: Vec3, b: Vec3, col: Vec3, flag = 0): this {
+    const k = (p: Vec3) => `${Math.round(p[0] * 50)},${Math.round(p[1] * 50)},${Math.round(p[2] * 50)}`;
+    const ka = k(a), kb = k(b);
+    const key = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+    if (this.seen.has(key)) return this;
+    this.seen.add(key);
+    this.lin.push(a[0], a[1], a[2], b[0], b[1], b[2], col[0], col[1], col[2], flag);
+    return this;
+  }
+
+  /** Append another mesh transformed by m. */
+  append(o: Mesh, m: Mat4): this {
+    const t = o.tri;
+    for (let i = 0; i < t.length; i += TRI_STRIDE) {
+      const x = t[i], y = t[i + 1], z = t[i + 2], nx = t[i + 3], ny = t[i + 4], nz = t[i + 5];
+      let wx = m[0] * nx + m[4] * ny + m[8] * nz;
+      let wy = m[1] * nx + m[5] * ny + m[9] * nz;
+      let wz = m[2] * nx + m[6] * ny + m[10] * nz;
+      const l = Math.hypot(wx, wy, wz) || 1;
+      wx /= l; wy /= l; wz /= l;
+      this.tri.push(
+        m[0] * x + m[4] * y + m[8] * z + m[12],
+        m[1] * x + m[5] * y + m[9] * z + m[13],
+        m[2] * x + m[6] * y + m[10] * z + m[14],
+        wx, wy, wz, t[i + 6], t[i + 7], t[i + 8], t[i + 9],
+      );
+    }
+    const s = o.lin;
+    for (let i = 0; i < s.length; i += LIN_STRIDE) {
+      for (let j = 0; j < 6; j += 3) {
+        const x = s[i + j], y = s[i + j + 1], z = s[i + j + 2];
+        this.lin.push(
+          m[0] * x + m[4] * y + m[8] * z + m[12],
+          m[1] * x + m[5] * y + m[9] * z + m[13],
+          m[2] * x + m[6] * y + m[10] * z + m[14],
+        );
+      }
+      this.lin.push(s[i + 6], s[i + 7], s[i + 8], s[i + 9]);
+    }
+    return this;
+  }
+
+  /** Axis-aligned box sitting with its base at y0. */
+  box(cx: number, y0: number, cz: number, w: number, h: number, d: number, col: Vec3, emis = 0, rot = 0, lc?: Vec3): this {
+    const hw = w / 2, hd = d / 2, c = Math.cos(rot), s = Math.sin(rot);
+    const P = (x: number, y: number, z: number): Vec3 => [cx + x * c + z * s, y, cz - x * s + z * c];
+    const y1 = y0 + h;
+    const b = [P(-hw, y0, -hd), P(hw, y0, -hd), P(hw, y0, hd), P(-hw, y0, hd)];
+    const t = [P(-hw, y1, -hd), P(hw, y1, -hd), P(hw, y1, hd), P(-hw, y1, hd)];
+    this.center = [cx, y0 + h / 2, cz];
+    for (let i = 0; i < 4; i++) {
+      const j = (i + 1) % 4;
+      this.poly([b[i], b[j], t[j], t[i]], col, emis, true, lc);
+    }
+    this.poly(t, col, emis, true, lc);
+    if (y0 > 0.01) this.poly(b, col, emis, true, lc);
+    return this;
+  }
+
+  /** n-gon prism / frustum / cone (r1 = 0) from y0 to y1. */
+  prism(n: number, cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, col: Vec3, emis = 0, a0 = 0, lc?: Vec3): this {
+    this.center = [cx, (y0 + y1) / 2, cz];
+    const bot: Vec3[] = [], top: Vec3[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * TAU;
+      bot.push([cx + Math.sin(a) * r0, y0, cz + Math.cos(a) * r0]);
+      top.push([cx + Math.sin(a) * r1, y1, cz + Math.cos(a) * r1]);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      if (r1 < 1e-3) this.poly([bot[i], bot[j], top[0]], col, emis, true, lc);
+      else if (r0 < 1e-3) this.poly([bot[0], top[j], top[i]], col, emis, true, lc);
+      else this.poly([bot[i], bot[j], top[j], top[i]], col, emis, true, lc);
+    }
+    if (r1 >= 1e-3) this.poly(top, col, emis, true, lc);
+    if (y0 > 0.01 && r0 >= 1e-3) this.poly(bot, col, emis, true, lc);
+    return this;
+  }
+
+  /** Octahedron with half-extents rx, ry, rz. */
+  octa(cx: number, cy: number, cz: number, rx: number, ry: number, rz: number, col: Vec3, emis = 0): this {
+    this.center = [cx, cy, cz];
+    const X: Vec3[] = [[cx + rx, cy, cz], [cx - rx, cy, cz]];
+    const Y: Vec3[] = [[cx, cy + ry, cz], [cx, cy - ry, cz]];
+    const Z: Vec3[] = [[cx, cy, cz + rz], [cx, cy, cz - rz]];
+    for (const x of X) for (const y of Y) for (const z of Z) this.poly([x, y, z], col, emis);
+    return this;
+  }
+}
+
+export function brighten(c: Vec3): Vec3 {
+  const m = Math.max(c[0], c[1], c[2], 0.001);
+  const k = 1 / m;
+  return [Math.min(1, c[0] * k * 0.9 + 0.1), Math.min(1, c[1] * k * 0.9 + 0.1), Math.min(1, c[2] * k * 0.9 + 0.1)];
+}
+
+// ---------------------------------------------------------------------------
+// The hero craft
+// ---------------------------------------------------------------------------
+
+export const TEALS: Vec3[] = [
+  [0.08, 0.86, 0.8],
+  [0.25, 0.75, 1.0],
+  [0.2, 1.0, 0.6],
+  [0.45, 0.9, 0.95],
+  [0.1, 0.65, 0.75],
+  [0.55, 1.0, 0.85],
+];
+export const ENEMY_RED: Vec3 = [1.0, 0.16, 0.12];
+
+/**
+ * Hovercraft, nose along +z. Bottom = trapezoid (nose) + rectangle; a sloped
+ * trapezoid rises from the nose edge to the roof forming a wedge closed by two
+ * triangles; flat roof; a trapezoid sloping/tapering down to a low thruster
+ * panel; a trapezoid rising from the floor to meet it; side panels to match.
+ */
+export function shipMesh(body: Vec3): Mesh {
+  const W = 1.15, NW = 0.6, H = 0.95, RW = 0.78, RT = 0.74, RB = 0.3;
+  const ZN = 2.7, ZF = 0.7, ZR = -1.0, ZB = -2.5;
+  const m = new Mesh();
+  m.center = [0, 0.45, 0];
+  const dark: Vec3 = [body[0] * 0.35, body[1] * 0.35, body[2] * 0.35];
+  const mid: Vec3 = [body[0] * 0.75, body[1] * 0.75, body[2] * 0.75];
+  const lc = brighten(body);
+  // floor: nose trapezoid + rectangle
+  m.poly([[-NW, 0, ZN], [NW, 0, ZN], [W, 0, ZF], [-W, 0, ZF]], dark, 0, true, lc);
+  m.poly([[-W, 0, ZF], [W, 0, ZF], [W, 0, ZR], [-W, 0, ZR]], dark, 0, true, lc);
+  // wedge: sloped trapezoid + two triangles
+  m.poly([[-NW, 0, ZN], [NW, 0, ZN], [W, H, ZF], [-W, H, ZF]], body, 0.3, true, lc);
+  // black triangular cockpit lying on the wedge, point toward the nose
+  {
+    const on = (t: number, x: number): Vec3 => [x, H * t + 0.027, ZN + (ZF - ZN) * t + 0.013];
+    const hw = (NW + (W - NW) * 0.6) * 0.5;
+    m.poly([on(0.05, 0), on(0.6, hw), on(0.6, -hw)], [0.015, 0.015, 0.025], 0, true, lc);
+  }
+  m.poly([[NW, 0, ZN], [W, 0, ZF], [W, H, ZF]], mid, 0.22, true, lc);
+  m.poly([[-NW, 0, ZN], [-W, 0, ZF], [-W, H, ZF]], mid, 0.22, true, lc);
+  // roof
+  m.poly([[-W, H, ZF], [W, H, ZF], [W, H, ZR], [-W, H, ZR]], body, 0.3, true, lc);
+  // rear deck sloping down and tapering in
+  m.poly([[-W, H, ZR], [W, H, ZR], [RW, RT, ZB], [-RW, RT, ZB]], body, 0.3, true, lc);
+  // thruster panel
+  m.poly([[-RW, RB, ZB], [RW, RB, ZB], [RW, RT, ZB], [-RW, RT, ZB]], dark, 0, true, lc);
+  // underside rising to meet it
+  m.poly([[-W, 0, ZR], [W, 0, ZR], [RW, RB, ZB], [-RW, RB, ZB]], dark, 0, true, lc);
+  // side panels
+  for (const s of [1, -1]) {
+    m.poly([[s * W, 0, ZF], [s * W, H, ZF], [s * W, H, ZR], [s * W, 0, ZR]], mid, 0.22, true, lc);
+    m.poly([[s * W, 0, ZR], [s * W, H, ZR], [s * RW, RT, ZB], [s * RW, RB, ZB]], mid, 0.22, true, lc);
+  }
+  // thruster nozzles (glow)
+  const hot: Vec3 = [1, 0.75, 0.35];
+  m.center = [0, 0.5, 0];
+  for (const s of [1, -1]) {
+    const x0 = s * 0.08, x1 = s * (RW - 0.06);
+    m.poly([[x0, RB + 0.12, ZB - 0.02], [x1, RB + 0.12, ZB - 0.02], [x1, RT - 0.12, ZB - 0.02], [x0, RT - 0.12, ZB - 0.02]], hot, 1, true, hot);
+  }
+  for (let i = 0; i < m.lin.length; i += LIN_STRIDE) m.lin[i + 9] = 0;
+  return m;
+}
+
+/** Regular octahedron, one vertex pointing along +z. */
+export function boltMesh(col: Vec3, r = 0.62): Mesh {
+  return new Mesh().octa(0, 0, 0, r, r, r, col, 1);
+}
+
+// ---------------------------------------------------------------------------
+// Obstacles
+// ---------------------------------------------------------------------------
+
+export type Collider =
+  | { t: "c"; x: number; z: number; r: number }
+  | { t: "b"; x: number; z: number; hw: number; hd: number; rot: number };
+
+// An abstract art-deco city: dark stepped masses, neon edges, bands of light.
+export const OBSTACLE_KINDS = [
+  "highrise", "slab", "block", "tunnel", "tower", "needle", "neonwall", "beacon", "pylon", "arch", "ziggurat", "obelisk",
+] as const;
+export type ObstacleKind = (typeof OBSTACLE_KINDS)[number];
+
+export interface BuiltObstacle {
+  mesh: Mesh;
+  colliders: Collider[];
+  /** Hovering, spinning part drawn every frame (local coords). */
+  floater?: { mesh: Mesh; y: number; spin: number };
+  /** Rough footprint radius, for placement spacing. */
+  radius: number;
+}
+
+const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
+
+const NEONS: Vec3[] = [[0.3, 0.75, 1.0], [1.0, 0.25, 0.8], [1.0, 0.5, 0.15], [0.62, 0.42, 1.0], [1.0, 0.9, 0.65], [0.2, 0.95, 0.9]];
+const BODIES: Vec3[] = [[0.13, 0.12, 0.21], [0.17, 0.12, 0.19], [0.1, 0.14, 0.21], [0.18, 0.15, 0.23], [0.12, 0.11, 0.16]];
+
+export function buildObstacle(kind: ObstacleKind, variant: number): BuiltObstacle {
+  const r = rng(variant * 7919 + 13);
+  const m = new Mesh();
+  const col: Collider[] = [];
+  let radius = 4;
+  const R = (a: number, b: number) => a + r() * (b - a);
+  const neon = pick(r, NEONS), body = pick(r, BODIES);
+  const edge: Vec3 = [neon[0] * 0.7 + 0.1, neon[1] * 0.7 + 0.1, neon[2] * 0.7 + 0.1];
+
+  /** always-lit rectangle of neon just outside a box's rim */
+  const rim = (y: number, w: number, d: number, c: Vec3 = neon) => {
+    const hw = w / 2 + 0.06, hd = d / 2 + 0.06, q: Vec3[] = [[-hw, y, -hd], [hw, y, -hd], [hw, y, hd], [-hw, y, hd]];
+    for (let k = 0; k < 4; k++) m.line(q[k], q[(k + 1) % 4], c, 1);
+  };
+  /** vertical neon pinstripes on all four faces */
+  const stripes = (y0: number, y1: number, w: number, d: number, n: number) => {
+    for (let k = 0; k < n; k++) {
+      const f = (k + 1) / (n + 1) - 0.5;
+      for (const s of [-1, 1]) {
+        m.line([f * w, y0, s * (d / 2 + 0.06)], [f * w, y1, s * (d / 2 + 0.06)], neon, 1);
+        m.line([s * (w / 2 + 0.06), y0, f * d], [s * (w / 2 + 0.06), y1, f * d], neon, 1);
+      }
+    }
+  };
+  /** stepped art-deco mass: setbacks, pinstripes, bands of light, a lit crown */
+  const deco = (w: number, d: number, h: number) => {
+    const tiers = h > 30 ? 3 + Math.floor(r() * 2) : h > 14 ? 2 + Math.floor(r() * 2) : 1 + Math.floor(r() * 2);
+    const lit = pick<Vec3>(r, [[1, 0.85, 0.5], [1, 0.9, 0.7], neon]);
+    let y = 0, cw = w, cd = d, left = h;
+    for (let t = 0; t < tiers; t++) {
+      const th = t === tiers - 1 ? left : t === 0 ? h * R(0.5, 0.62) : left * R(0.45, 0.6);
+      m.box(0, y, 0, cw, th, cd, body, 0, 0, edge);
+      rim(y + th + 0.05, cw, cd);
+      if (t === 0) {
+        stripes(0.1, th, cw, cd, 1 + Math.floor(r() * 3));
+        const bands = 1 + Math.floor(r() * 3);
+        for (let b = 0; b < bands; b++) m.box(0, th * ((b + 1) / (bands + 1)) - 0.25, 0, cw + 0.14, 0.5, cd + 0.14, lit, 0.8, 0, lit);
+      } else if (th > 5 && r() < 0.6) m.box(0, y + th * 0.5, 0, cw + 0.14, 0.45, cd + 0.14, lit, 0.8, 0, lit);
+      y += th; left -= th;
+      const k = R(0.6, 0.8);
+      cw *= k; cd *= k;
+    }
+    const crown = r();
+    if (crown < 0.35) m.box(0, y, 0, cw / 0.7 * 0.6, 0.6, cd / 0.7 * 0.6, neon, 1, 0, neon);
+    else if (crown < 0.7) {
+      const a = R(4, 10) + h * 0.12;
+      m.prism(4, 0, 0, Math.min(cw, cd) * 0.22, 0.05, y, y + a, neon, 0.9, Math.PI / 4, neon);
+    } else {
+      m.prism(4, 0, 0, Math.min(cw, cd) * 0.7, 0, y, y + Math.min(cw, cd) * 0.6, body, 0.1, Math.PI / 4, neon);
+      m.octa(0, y + Math.min(cw, cd) * 0.6 + 0.6, 0, 0.5, 0.8, 0.5, neon, 1);
+    }
+    col.push({ t: "b", x: 0, z: 0, hw: w / 2, hd: d / 2, rot: 0 });
+    radius = Math.hypot(w, d) / 2;
+  };
+
+  switch (kind) {
+    // free-standing tower
+    case "tower": deco(R(9, 16), R(9, 16), r() < 0.35 ? R(28, 60) : R(9, 26)); break;
+    // a quarter of a city block; four of them make a solid block
+    case "highrise": deco(22, 22, r() < 0.4 ? R(34, 90) : R(12, 32)); break;
+    // half a block; two of them leave an alley between
+    case "slab": deco(44, 18.5, R(10, 34)); break;
+    // fills a street from kerb to kerb
+    case "block": deco(17, 16, R(8, 22)); break;
+    case "tunnel": {
+      // a building over the street with a lit passage along z
+      const W2 = 17, D = 20, pass = 3.7, hh = 6, sw = W2 / 2 - pass;
+      for (const sx of [-1, 1]) {
+        m.box(sx * (pass + sw / 2), 0, 0, sw, hh, D, body, 0, 0, edge);
+        col.push({ t: "b", x: sx * (pass + sw / 2), z: 0, hw: sw / 2, hd: D / 2, rot: 0 });
+      }
+      const up = R(5, 18);
+      m.box(0, hh, 0, W2, up, D, body, 0, 0, edge);
+      rim(hh + up + 0.05, W2, D);
+      m.box(0, hh + up * 0.5, 0, W2 + 0.14, 0.5, D + 0.14, [1, 0.88, 0.6], 0.8);
+      for (let z = -D / 2 + 2.5; z < D / 2; z += 5) m.box(0, hh - 0.14, z, 1.8, 0.12, 0.6, [1, 0.92, 0.7], 1); // ceiling lights
+      for (const sz of [-1, 1]) {
+        const z = sz * (D / 2 + 0.06), q: Vec3[] = [[-pass, 0.05, z], [-pass, hh, z], [pass, hh, z], [pass, 0.05, z]];
+        for (let k = 0; k < 3; k++) m.line(q[k], q[k + 1], neon, 1);
+      }
+      radius = 13;
+      break;
+    }
+    case "needle": {
+      // slim tower; planted in rows these make the forests
+      const w = R(3.4, 4.8), h = r() < 0.3 ? R(40, 75) : R(12, 38);
+      m.box(0, 0, 0, w, h, w, body, 0, 0, edge);
+      rim(h + 0.05, w, w);
+      stripes(0.1, h, w, w, 1);
+      m.box(0, h, 0, w * 0.55, w * 0.55, w * 0.55, neon, 1, 0, neon);
+      if (r() < 0.5) m.box(0, h * R(0.3, 0.7), 0, w + 0.14, 0.45, w + 0.14, neon, 0.9, 0, neon);
+      col.push({ t: "b", x: 0, z: 0, hw: w / 2, hd: w / 2, rot: 0 });
+      radius = w * 0.71;
+      break;
+    }
+    case "neonwall": {
+      const L = 11.6, h = R(3.2, 4.6);
+      m.box(0, 0, 0, L, h, 1, body, 0, 0, edge);
+      m.box(0, h, 0, L, 0.28, 1.06, neon, 1, 0, neon);
+      col.push({ t: "b", x: 0, z: 0, hw: L / 2, hd: 0.5, rot: 0 });
+      radius = L / 2;
+      break;
+    }
+    case "beacon": {
+      // plaza monument: stepped dais and a tall needle of light
+      m.prism(8, 0, 0, 4.2, 4.2, 0, 0.9, body, 0, 0, edge);
+      m.prism(8, 0, 0, 3.0, 3.0, 0.9, 1.8, body, 0, 0, edge);
+      m.prism(8, 0, 0, 1.8, 1.4, 1.8, 3.2, neon, 0.6, 0, neon);
+      const h = R(34, 60);
+      m.prism(4, 0, 0, 0.7, 0.12, 3.2, h, neon, 1, 0, neon);
+      m.octa(0, h + 1.2, 0, 0.9, 1.4, 0.9, [1, 1, 1], 1);
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * TAU;
+        m.line([Math.sin(a) * 4.3, 0.95, Math.cos(a) * 4.3], [Math.sin(a + TAU / 8) * 4.3, 0.95, Math.cos(a + TAU / 8) * 4.3], neon, 1);
+      }
+      col.push({ t: "c", x: 0, z: 0, r: 4.2 });
+      radius = 4.6;
+      break;
+    }
+    case "pylon": {
+      const h = R(4, 7);
+      m.prism(4, 0, 0, 0.9, 0.6, 0, h, body, 0, Math.PI / 4, edge);
+      m.prism(4, 0, 0, 0.6, 0, h, h + 1.6, neon, 1, Math.PI / 4, neon);
+      col.push({ t: "c", x: 0, z: 0, r: 0.9 });
+      radius = 1.2;
+      break;
+    }
+    case "arch": {
+      // stepped gateway to fly through
+      const gap = R(8, 11), h = R(10, 16), t = 3;
+      for (const s of [1, -1]) {
+        const x = s * (gap / 2 + t / 2);
+        m.box(x, 0, 0, t, h, t, body, 0, 0, edge);
+        m.box(x + s * t * 0.75, 0, 0, t * 0.5, h * 0.6, t * 0.8, body, 0, 0, edge);
+        m.line([x - s * (t / 2 + 0.06), 0.1, t / 2 + 0.06], [x - s * (t / 2 + 0.06), h, t / 2 + 0.06], neon, 1);
+        m.line([x - s * (t / 2 + 0.06), 0.1, -t / 2 - 0.06], [x - s * (t / 2 + 0.06), h, -t / 2 - 0.06], neon, 1);
+        col.push({ t: "b", x: x + s * t * 0.25, z: 0, hw: t * 0.75, hd: t / 2, rot: 0 });
+      }
+      m.box(0, h, 0, gap + t * 2 + 1, 2, t + 0.6, body, 0, 0, edge);
+      rim(h + 2.05, gap + t * 2 + 1, t + 0.6);
+      m.box(0, h + 2, 0, gap * 0.5, 1.4, t * 0.6, neon, 1, 0, neon);
+      radius = gap / 2 + t * 1.5 + 1;
+      break;
+    }
+    case "ziggurat": {
+      let w = R(15, 20), y = 0;
+      const n = 4 + Math.floor(r() * 2), st = R(2.4, 3.6), base = w;
+      for (let i = 0; i < n; i++) {
+        m.box(0, y, 0, w, st, w, body, 0, 0, edge);
+        rim(y + st + 0.05, w, w);
+        y += st; w *= 0.72;
+      }
+      m.box(0, y, 0, w, w * 0.8, w, neon, 1, 0, neon);
+      col.push({ t: "b", x: 0, z: 0, hw: base / 2, hd: base / 2, rot: 0 });
+      radius = base * 0.71;
+      break;
+    }
+    case "obelisk": {
+      const b = R(2, 3.2), h = R(14, 26);
+      m.prism(4, 0, 0, b, b * 0.55, 0, h, body, 0, Math.PI / 4, edge);
+      m.prism(4, 0, 0, b * 0.55, 0, h, h + b * 1.4, neon, 1, Math.PI / 4, neon);
+      col.push({ t: "b", x: 0, z: 0, hw: b * 0.7, hd: b * 0.7, rot: 0 });
+      radius = b;
+      break;
+    }
+  }
+  return { mesh: m, colliders: col, radius };
+}
