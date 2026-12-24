@@ -1,4 +1,5 @@
-// Keyboard + touch (floating stick on the left; fire button and strafe rocker on the right).
+// Keyboard, touch (floating stick on the left; fire button and strafe rocker on the right)
+// and a game controller.
 
 export interface Controls { thrust: number; turn: number; strafe: number; fire: boolean; jump: boolean; hyper: boolean }
 
@@ -109,17 +110,54 @@ function stick(): { thrust: number; turn: number } {
 }
 
 const k = (...c: string[]) => (c.some((x) => keys.has(x)) ? 1 : 0);
+const unit = (v: number) => Math.max(-1, Math.min(1, v));
+
+// ---- game controller, read the way the dosbox3d pages read one: the standard
+// layout, a 4% dead zone (the system has one of its own before the browser sees
+// the stick, and the two add up) and the rest of the travel rescaled, no curve.
+// Left stick drives and points at answers (so does the D-pad, and the right
+// stick's up and down); the right stick's left and right, or the bumpers, strafe.
+// A or the right trigger fires, B jumps, X or Y is hyperspace, Start is the menu.
+const PAD_DEAD = 0.04;
+const shaped = (v: number) => { const m = Math.abs(v); return m <= PAD_DEAD ? 0 : Math.sign(v) * Math.min(1, (m - PAD_DEAD) / (1 - PAD_DEAD)); };
+function pad(): Gamepad | null {
+  try { for (const p of navigator.getGamepads?.() ?? []) if (p && p.connected) return p; } catch { /* not allowed here */ }
+  return null;
+}
+const down = (p: Gamepad | null, ...i: number[]) => !!p && i.some((n) => { const b = p.buttons[n]; return !!b && (b.pressed || b.value > 0.5); });
+const padSteer = (p: Gamepad | null) => !p ? { thrust: 0, turn: 0 } : {
+  thrust: unit(-shaped(p.axes[1] || 0) - shaped(p.axes[3] || 0) + (down(p, 12) ? 1 : 0) - (down(p, 13) ? 1 : 0)),
+  turn: unit(shaped(p.axes[0] || 0) + (down(p, 15) ? 1 : 0) - (down(p, 14) ? 1 : 0)),
+};
+let padWas = { fire: false, jump: false, hyper: false, start: false };
+/**
+ * Look at the controller once a frame: presses since the last look count even if
+ * they are over by the time the game reads the controls. Returns the presses the
+ * page itself acts on (fire starts things from the menu; Start is the menu key).
+ */
+export function pollPad(): { fire: boolean; start: boolean } {
+  const p = pad(), now = { fire: down(p, 0, 7), jump: down(p, 1), hyper: down(p, 2, 3), start: down(p, 9) };
+  const hit = { fire: now.fire && !padWas.fire, start: now.start && !padWas.start };
+  if (hit.fire) { fireTap = true; tapSteer = steer(); }
+  if (now.jump && !padWas.jump) tapped.jump = true;
+  if (now.hyper && !padWas.hyper) tapped.hyper = true;
+  padWas = now;
+  return hit;
+}
+
 function steer(): { thrust: number; turn: number } {
   if (stickId !== -1) return stick();
-  return { thrust: k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown"), turn: k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") };
+  const p = padSteer(pad());
+  return { thrust: unit(k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown") + p.thrust), turn: unit(k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") + p.turn) };
 }
 
 export function readControls(): Controls {
   // a press of fire counts with the direction held when it was pressed, even if a slow frame comes later
   const { thrust, turn } = fireTap ? tapSteer : steer();
-  const strafe = strafeTouch || k("KeyE") - k("KeyQ");
-  const jump = held.jump || tapped.jump || !!k(...KEYS.jump), hyper = held.hyper || tapped.hyper || !!k(...KEYS.hyper);
-  const fire = fireTouch || fireTap || keys.has("Space");
+  const p = pad();
+  const strafe = strafeTouch || unit(k("KeyE") - k("KeyQ") + (p ? shaped(p.axes[2] || 0) : 0) + (down(p, 5) ? 1 : 0) - (down(p, 4) ? 1 : 0));
+  const jump = held.jump || tapped.jump || !!k(...KEYS.jump) || down(p, 1), hyper = held.hyper || tapped.hyper || !!k(...KEYS.hyper) || down(p, 2, 3);
+  const fire = fireTouch || fireTap || keys.has("Space") || down(p, 0, 7);
   tapped.jump = tapped.hyper = fireTap = false;
   return { thrust, turn, strafe, fire, jump, hyper };
 }

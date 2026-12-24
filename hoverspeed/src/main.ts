@@ -8,13 +8,14 @@ import { Level, cityLevel, generateLevel, validateLevel } from "./level.js";
 import { SECTIONS, skyAt } from "./sky.js";
 import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky, guessLevel } from "./classic.js";
 import { Renderer } from "./renderer.js";
+import { Music } from "./music.js";
 import { Quiz, QuizResult, cityChance } from "./quiz.js";
 import { addBank, addExtra, bankCount, bankReady, clearBank, clearExtra, extraCount } from "./words.js";
 import { readPdf } from "./bank.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
-import { holdButton, initInput, readControls, releaseInput } from "./input.js";
+import { holdButton, initInput, pollPad, readControls, releaseInput } from "./input.js";
 import { hushAudio, music, muted, setMusicVolume, setMuted, sfx, unlockAudio } from "./audio.js";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -380,7 +381,7 @@ setVolume(Math.max(0, Math.min(100, parseInt(store.get("hoverspeed.music") ?? "3
 function updateMusic(g: Game | null) {
   if (!music) return;
   const m = music.mood;
-  m.scene = g ? (g.level.classic ? "classic" : "city") : mode === "quiz" ? "city" : "menu";
+  m.scene = g ? (g.level.classic ? "classic" : "city") : mode === "quiz" ? "quiz" : "menu";
   m.won = !!g?.won; m.muffled = g ? !g.won && (paused || !g.me.alive) : paused;
   if (!g) { m.heat = mode === "quiz" ? 0.15 + quiz.heat * 0.6 : 0; return; }
   const found = g.collected.filter(Boolean).length / g.collected.length;
@@ -490,7 +491,14 @@ function frame(now: number) {
   if (raw < 0.25) renderer.perf(raw);
   let hit = 0, flash = 0;
   let retro = 0; // classic level whose sky to show, if any
-  let phase = 4.5 - 4.5 * Math.cos(clock * 0.05); // the menu drifts through the sunsets
+  let phase = 11 + 0.95 * Math.sin(clock * 0.04); // the word road is driven by night, under the moon
+
+  // the controller: fire starts a run from the menu and carries on from a pause; Start is the menu key
+  const press = pollPad();
+  if (press.fire || press.start) unlockAudio();
+  if (press.start && (mode === "game" || mode === "quiz")) setPause(!paused);
+  else if (press.fire && paused) setPause(false);
+  else if ((press.fire || press.start) && mode === "menu") $("solo").click();
 
   if (mode === "game" && game) {
     if (!paused || net) {
@@ -520,4 +528,4 @@ requestAnimationFrame(frame);
 void bankReady.then(() => { if (mode === "menu") refreshMenu(); });
 
 // debugging / automated test hooks
-(window as any).hoverspeed = { get game() { return game; }, quiz, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };
+(window as any).hoverspeed = { get game() { return game; }, quiz, Music, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };

@@ -84,6 +84,22 @@ level, and the end of the level straight back to the words.
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
+A **game controller** works throughout (standard layout, a 4% dead zone, no
+curve): left stick or D-pad drives and points at answers, A or the right trigger
+fires, B jumps, X or Y is hyperspace, the right stick or bumpers strafe, Start
+is the menu. A on the menu starts a run, so the whole loop can be played from
+the controller.
+
+## Music
+
+No audio files: `src/music.ts` writes a new score from a random seed every
+couple of minutes (key, mode, tempo, chords, bass line, arpeggio, melody, drum
+pattern, voices and the order the sections bring them in), so nothing comes
+round twice. On the word road, driven by night, the scores are calm: pads, soft
+bass, plucked arpeggios, a bell melody, sometimes a quiet half-time beat. In the
+levels they are techno: four on the floor or broken beats, acid lines, stabs and
+leads, pushed harder as goals are found and enemies close in.
+
 ## City levels
 
 - **Goals** are gold gems under a beam of light you can spot over the
@@ -181,7 +197,7 @@ Same trust-based recipe as the lobbylink example games:
 | `src/mesh.ts` | the hovercraft and every building shape |
 | `src/level.ts` | level format, seeded generator, collisions |
 | `src/classic.ts`, `src/arenas.ts` | classic mode: rules, colours, arena layouts |
-| `src/music.ts`, `src/audio.ts` | the self-playing techno soundtrack, and sound effects (no audio files) |
+| `src/music.ts`, `src/audio.ts` | the soundtrack that writes itself, and sound effects (no audio files) |
 | `src/fx.ts` | derez shards, sparks, shock rings |
 | `src/editor.ts` | level editor |
 | `src/net.ts`, `src/lobbylink.ts` | lobby wrapper and the vendored lobbylink client (BSD, see `LICENSE.lobbylink`) |
