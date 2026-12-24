@@ -38,10 +38,13 @@ export const GOAL_RADIUS = 4.5;
  * intersections guarantees everything stays reachable. The open plazas are
  * where the enemies camp. A few blocks are neon-walled mazes hiding a goal.
  */
-export function generateLevel(seed: number): Level {
+export interface CitySize { blocks: number; goals: number; pads: number; enemies: number; name: string }
+
+export function generateLevel(seed: number, size?: CitySize): Level {
   const r = rng(seed ^ 0x9e3779b9);
-  const PITCH = 60, B = 22, N = 9, half = (PITCH * N) / 2; // block half-size 22 -> 16-wide streets
-  const spawn = { x: PITCH / 2, z: -half + 30 }; // on an avenue, facing the sunset
+  const PITCH = 60, B = 22, N = size?.blocks ?? 9, half = (PITCH * N) / 2; // block half-size 22 -> 16-wide streets
+  const spawn = { x: -half + PITCH * (Math.floor(N / 2) + 1), z: -half + 30 }; // on an avenue, facing the sunset
+  const want = size ?? { goals: 8, pads: 14, enemies: 14 };
   const obstacles: ObstacleSpec[] = [];
   const placed: { x: number; z: number; rad: number }[] = [];
   const R = (a: number, b: number) => a + r() * (b - a);
@@ -174,25 +177,39 @@ export function generateLevel(seed: number): Level {
     }
     return out;
   };
-  scatter(goals, 8, 6, 90, 95);
-  const pads = scatter([], 14, 6.5, 45, 70);
+  // (the distances shrink with the sector, and are the old ones at full size)
+  goals.length = Math.min(goals.length, want.goals);
+  scatter(goals, want.goals, 6, Math.min(90, half * 0.45), Math.min(95, half * 0.5));
+  const pads = scatter([], want.pads, 6.5, Math.min(45, half * 0.3), Math.min(70, half * 0.4));
   // enemies camp in the plazas first, then wherever there is room
   const enemies: Pt[] = [];
   for (const c of open.sort(() => r() - 0.5)) {
-    if (enemies.length >= 12) break;
+    if (enemies.length >= Math.min(12, want.enemies)) break;
     for (let k = 0; k < 2; k++) for (let tries = 0; tries < 14; tries++) {
       const x = c.x + R(-17, 17), z = c.z + R(-17, 17);
-      if (!ok(x, z, 4, 70)) continue;
+      if (!ok(x, z, 4, Math.min(70, half * 0.5))) continue;
       enemies.push({ x: Math.round(x), z: Math.round(z) });
       placed.push({ x, z, rad: 5 });
       break;
     }
   }
-  scatter(enemies, 14, 5, 85, 40);
+  scatter(enemies, want.enemies, 5, Math.min(85, half * 0.55), Math.min(40, half * 0.3));
+  enemies.length = Math.min(enemies.length, want.enemies);
+  return { name: size?.name ?? `Sector ${seed}`, seed, half, spawn, obstacles, goals, pads, enemies };
+}
 
-  // last, so that sectors keep the layout they had before there were portals
-  const portal = scatter([], 1, 6.5, 60, 0, 190)[0];
-  return { name: `Sector ${seed}`, seed, half, spawn, obstacles, goals, pads, enemies, ...(portal ? { portal } : {}) };
+/**
+ * City level n, from 1: the reward for a good run at the questions. It starts
+ * as a few blocks with two goals and grows by turns in size and in what is in
+ * it, up to the full sector.
+ */
+export function cityLevel(n: number): Level {
+  n = Math.max(1, Math.floor(n) || 1);
+  const blocks = Math.min(9, 3 + Math.floor((n - 1) / 2));
+  return generateLevel(7000 + n * 131, {
+    blocks, goals: Math.min(8, 2 + Math.floor(n / 2)), enemies: Math.min(14, 1 + n),
+    pads: Math.max(2, Math.min(14, Math.round((blocks * blocks) / 6))), name: `City ${n}`,
+  });
 }
 
 /** Throws on anything that is not a usable level (imported JSON, peers). */
@@ -224,14 +241,13 @@ export function validateLevel(o: any): Level {
       return { k: t.k, x: t.x, z: t.z, r: num(t.r) ? t.r : 0 };
     });
   }
-  const portal = o.portal && !extra.classic ? pts([o.portal], 1)[0] : null;
   return {
     name: String(o.name ?? "Custom").slice(0, 40),
     seed: num(o.seed) ? o.seed : 0,
     half: o.half, spawn, obstacles, goals,
     pads: pts(o.pads ?? [], 60),
     enemies: pts(o.enemies ?? [], 40),
-    ...extra, ...(portal ? { portal } : {}),
+    ...extra,
   };
 }
 

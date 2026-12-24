@@ -5,6 +5,8 @@ export interface Controls { thrust: number; turn: number; strafe: number; fire: 
 const keys = new Set<string>();
 let stickId = -1, stickX = 0, stickY = 0, ox = 0, oy = 0;
 let fireTouch = false, strafeTouch = 0;
+/** Fire was pressed since the last read, however briefly, and where the stick was at that moment. */
+let fireTap = false, tapSteer = { thrust: 0, turn: 0 };
 
 export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: HTMLElement, fireBtn: HTMLElement, strafeEl: HTMLElement, onKey: (code: string) => void) {
   window.addEventListener("keydown", (e) => {
@@ -13,6 +15,7 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code) || (e.code === "Tab" && document.getElementById("hud")?.classList.contains("show"))) e.preventDefault();
     if (!e.repeat) onKey(e.code);
     if (!e.repeat) for (const w of ["jump", "hyper"] as const) if (KEYS[w].includes(e.code)) tapped[w] = true;
+    if (!e.repeat && e.code === "Space") { fireTap = true; tapSteer = steer(); }
     keys.add(e.code);
   });
   window.addEventListener("keyup", (e) => keys.delete(e.code));
@@ -56,7 +59,7 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
   const dropFire = () => { fireId = -1; fireTouch = false; fireBtn.classList.remove("on"); };
   fireBtn.addEventListener("pointerdown", (e) => {
     if (fireId !== -1) return;
-    fireId = e.pointerId; fireTouch = true; fireBtn.classList.add("on");
+    fireId = e.pointerId; fireTouch = fireTap = true; tapSteer = steer(); fireBtn.classList.add("on");
     capture(fireBtn, e.pointerId); e.preventDefault();
   });
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) fireBtn.addEventListener(t, (e) => { if (e.pointerId === fireId) dropFire(); });
@@ -76,7 +79,7 @@ export function initInput(stickZone: HTMLElement, stickEl: HTMLElement, knobEl: 
   strafeEl.addEventListener("pointermove", (e) => { if (e.pointerId === strafeId) aim(e); });
   for (const t of ["pointerup", "pointercancel", "lostpointercapture"] as const) strafeEl.addEventListener(t, (e) => { if (e.pointerId === strafeId) dropStrafe(); });
 
-  releaseInput = () => { keys.clear(); held.jump = held.hyper = tapped.jump = tapped.hyper = false; dropStick(); dropFire(); dropStrafe(); };
+  releaseInput = () => { keys.clear(); fireTap = false; held.jump = held.hyper = tapped.jump = tapped.hyper = false; dropStick(); dropFire(); dropStrafe(); };
   window.addEventListener("blur", () => releaseInput());
 }
 
@@ -105,13 +108,18 @@ function stick(): { thrust: number; turn: number } {
   return { thrust: -y, turn: Math.sign(x) * Math.pow(Math.abs(x), 1.5) };
 }
 
+const k = (...c: string[]) => (c.some((x) => keys.has(x)) ? 1 : 0);
+function steer(): { thrust: number; turn: number } {
+  if (stickId !== -1) return stick();
+  return { thrust: k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown"), turn: k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft") };
+}
+
 export function readControls(): Controls {
-  const k = (...c: string[]) => (c.some((x) => keys.has(x)) ? 1 : 0);
-  let thrust = k("KeyW", "ArrowUp") - k("KeyS", "ArrowDown");
-  let turn = k("KeyD", "ArrowRight") - k("KeyA", "ArrowLeft");
+  // a press of fire counts with the direction held when it was pressed, even if a slow frame comes later
+  const { thrust, turn } = fireTap ? tapSteer : steer();
   const strafe = strafeTouch || k("KeyE") - k("KeyQ");
-  if (stickId !== -1) ({ thrust, turn } = stick());
   const jump = held.jump || tapped.jump || !!k(...KEYS.jump), hyper = held.hyper || tapped.hyper || !!k(...KEYS.hyper);
-  tapped.jump = tapped.hyper = false;
-  return { thrust, turn, strafe, fire: fireTouch || keys.has("Space"), jump, hyper };
+  const fire = fireTouch || fireTap || keys.has("Space");
+  tapped.jump = tapped.hyper = fireTap = false;
+  return { thrust, turn, strafe, fire, jump, hyper };
 }

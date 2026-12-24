@@ -129,6 +129,16 @@ export function openSpot(w: World, r: () => number, from: Pt[], away: number): P
 
 export const LAST_CLASSIC = 999;
 
+/**
+ * What a run of guesses earns: an empty arena, one flag two seconds' drive
+ * straight ahead, and one robot.
+ */
+export function guessLevel(): Level {
+  const reach = Math.round(vehicleSpeed(VEHICLES[0]) * 2);
+  // (a lone pilot starts five to the right of the spawn point)
+  return { name: "Short hop", seed: 0, half: 70, spawn: { x: 5, z: -40 }, obstacles: [], goals: [{ x: 0, z: -40 + reach }], pads: [], enemies: [{ x: 16, z: 48 }], classic: 1, tiles: [] };
+}
+
 /** Classic level n, from 1. The arenas repeat; the robots keep getting worse. */
 export function classicLevel(n: number): Level {
   n = Math.max(1, Math.min(LAST_CLASSIC, Math.floor(n) || 1));

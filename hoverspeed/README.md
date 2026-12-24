@@ -31,10 +31,40 @@ The deployed site is `index.html`, `dist/main.js`, `dist/main.js.map` and
 TypeScript sources are served next to it: the source map points at
 `../src/*.ts`, so browser dev tools show and step through the original code.
 
+## How it plays: words first, then a level
+
+Every level has to be earned on the **word road** (`src/quiz.ts`), an endless
+skyway taken very fast with an SAT-style sentence completion hanging over the
+craft. Hold a direction and press fire to answer: **A** left turn-off, **B**
+right turn-off, **C** up-ramp, **D** down-ramp, **E** (no direction) boost
+straight on. The piece of road for the answer appears ahead and the craft takes
+it. A wrong answer brings a red craft up from behind for one shot, and the right
+word and its meaning are shown either way. There is no clock.
+
+- **How many questions:** two explanations of the answers are weighed against
+  each other, "guessing" (right 1 time in 5) and "knows the words" (right 4
+  times in 5). The run ends when it is 99% sure of the second or 98% sure of the
+  first: four more right than wrong, or three more wrong than right. The
+  numbers are at the top of `src/quiz.ts`.
+- **What you earn:** a perfect run is an even chance of a **city** level, and
+  every miss halves that chance; otherwise it is a **classic** level. A run that
+  looks like guessing earns one flag two seconds straight ahead with one robot.
+- **One life.** Clear the level and that kind moves on (classic counts up; the
+  city grows from a few blocks and two goals to the full sector). Get destroyed
+  and the same level is waiting next time. Either way it is back to the words.
+- **The questions** (`src/words.ts`) were written for this game in the style of
+  SAT sentence completions, on words the test favours; they are not copied from
+  any test. Missed ones come back. To add your own, drop a text file on the
+  menu, one question per line:
+  `sentence with ___ | right word = meaning | wrong | wrong | wrong | wrong`
+  (the meaning and the last two wrong answers are optional).
+- Co-op and the level editor go through the words too.
+
 ## Controls
 
 | | Keyboard | Touch |
 |---|---|---|
+| Word road | hold an arrow (or none) + Space | hold the stick (or let go) + FIRE |
 | Thrust / turn | W S A D or arrows | left thumb stick |
 | Strafe | Q / E | arrow rocker above FIRE |
 | Fire | Space | FIRE button |
@@ -43,14 +73,7 @@ TypeScript sources are served next to it: the source map points at
 | Wireframe / solid | V | WIRE button |
 | Mute, menu | M, Esc | buttons |
 
-There are two modes: **Hyperspeed** (the default), the fast one in the city, and
-**Classic**. Get to Classic from the top of the menu, or through the portal: each
-generated sector has one, two turning hoops under a violet beam and a hollow violet
-diamond on the radar. Stay in it for a second and the whole room goes to the
-classic level you had got to. "Back to the city" (pause menu, or after a level)
-returns you to the portal with the sector as you left it. It is optional.
-
-## Hyperspeed mode
+## City levels
 
 - **Goals** are gold gems under a beam of light you can spot over the
   rooftops; each one must be touched once by any player. The diamonds under the
@@ -72,12 +95,12 @@ returns you to the portal with the sector as you left it. It is optional.
   derezzes them. **Elites** are black with glowing green outlines, take two
   hits, shoot faster and lead their shots. All of them come back later.
 - Getting hit warps and blurs the whole screen. Lose all hull and you derez
-  and respawn at the start a few seconds later — the clock keeps running.
+  and the level is over.
 - When the last goal is found every craft derezzes and the time is recorded.
 
 ## Classic mode
 
-(`?mode=classic&seed=LEVEL` links straight to a level.) A slower,
+A slower,
 more deliberate game in small open arenas, with the pace of an
 early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 `src/arenas.ts`.
@@ -102,7 +125,7 @@ early-90s tank arena. The rules are in `src/classic.ts`, the layouts in
 - 18 arenas repeat for as long as you last; the horizon and the solids change
   colour every three levels.
 
-## Hyperspeed levels
+## The city
 
 Each sector is a vast abstract city in a Tron-era art-deco style: dark
 stepped towers edged in neon, bands of light, nothing fussy. It is laid out
@@ -141,6 +164,7 @@ Same trust-based recipe as the lobbylink example games:
 | File | What |
 |---|---|
 | `src/main.ts` | menus, HUD, room flow, frame loop |
+| `src/quiz.ts`, `src/words.ts` | the word road, and the questions asked on it |
 | `src/game.ts` | simulation, enemies, network messages |
 | `src/renderer.ts` | WebGL: sky, hidden-line wireframe, bloom, hit distortion |
 | `src/mesh.ts` | the hovercraft and every building shape |

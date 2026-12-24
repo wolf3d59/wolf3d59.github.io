@@ -58,11 +58,11 @@
   .seg button { flex:1; padding:.6em .2em; border-color:rgba(25,224,208,.45); font-size:.72rem; letter-spacing:.08em; min-width:0; }
   .seg button + button { border-left:0; }
   .seg button[aria-pressed=true] { background:var(--teal); color:#001; }
-  #mode { margin-bottom:14px; }
   .volrow { display:flex; align-items:center; gap:12px; margin:14px 0 0; }
   .volrow input { flex:1; min-width:0; height:24px; accent-color:var(--teal); cursor:pointer; }
-  #menu .c-only, #menu.classic .x-only { display:none; }
-  #menu.classic .c-only:not(.desk):not(.touch), body:not(.touch-ui) #menu.classic .desk.c-only, .touch-ui #menu.classic .touch.c-only { display:block; }
+  #progress { color:var(--gold); font-size:.74rem; letter-spacing:.12em; margin:-2px 0 12px; }
+  #extra button { padding:.2em .6em; font-size:.62rem; margin-left:.5em; }
+  body.dropping #menu .card { border-color:var(--gold); box-shadow:0 0 40px rgba(255,208,64,.5); }
   #loadout .seg { margin-bottom:4px; }
   #loadout .seg button { padding:.55em 0; font-size:.68rem; letter-spacing:0; }
   #loadout { display:grid; gap:5px; margin-bottom:14px; }
@@ -133,6 +133,56 @@
   .touch-ui #hud.classic #jump, .touch-ui #hud.classic #hyper { display:block; }
   .touch-ui .desk { display:none; }
 
+  /* ---------- the quiz road ---------- */
+  #quiz, #q-meter { display:none; }
+  #hud.quizzing #quiz.on, #hud.quizzing #q-meter.on { display:block; }
+  #hud.quizzing #hp, #hud.quizzing #radar, #hud.quizzing #top, #hud.quizzing #room, #hud.quizzing #labels, #hud.quizzing #toast,
+  #hud.quizzing #b-top, #hud.quizzing #strafe, #hud.quizzing #jump, #hud.quizzing #hyper { display:none !important; }
+  #quiz { left:50%; transform:translateX(-50%); top:calc(max(10px,env(safe-area-inset-top)) + 50px); width:min(780px,calc(100% - 20px));
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+  #q-text { background:rgba(6,3,12,.9); border:1px solid rgba(25,224,208,.55); border-radius:6px; padding:.55em .8em; color:#fff; font-weight:600;
+    font-size:clamp(1.02rem,1.5vw + .7rem,1.55rem); line-height:1.32; text-align:center; box-shadow:0 0 18px rgba(0,0,0,.6); }
+  #q-text .blank { display:inline-block; min-width:4.2em; border-bottom:3px solid var(--gold); margin:0; line-height:1; vertical-align:baseline; }
+  #q-text .blank.filled { min-width:0; border-bottom-color:#4dff5a; color:#4dff5a; padding:0 .1em; }
+  #q-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px auto 0; max-width:620px; }
+  .ch { display:flex; align-items:center; gap:.45em; min-width:0; padding:.42em .6em; background:rgba(6,3,12,.9); border:1.5px solid rgba(25,224,208,.6); border-radius:6px;
+    color:#e8f6ff; font-weight:600; font-size:clamp(.92rem,1vw + .66rem,1.3rem); line-height:1.15; transition:transform .08s, background .08s, opacity .15s; }
+  .ch b { color:var(--teal); font-weight:800; }
+  .ch span { min-width:0; overflow-wrap:anywhere; }
+  .ch, #q-text { text-shadow:0 0 4px #000,0 1px 2px #000; }
+  .ch i { flex:none; width:0; height:0; border:.42em solid transparent; }
+  .ch.l i { border-right:.62em solid var(--gold); border-left:0; }
+  .ch.r i { border-left:.62em solid var(--gold); border-right:0; }
+  .ch.u i { border-bottom:.62em solid var(--gold); border-top:0; }
+  .ch.d i { border-top:.62em solid var(--gold); border-bottom:0; }
+  .ch.b i { width:.8em; height:.8em; border:.2em solid var(--gold); border-radius:50%; }
+  .ch.u { grid-column:2; grid-row:1; } .ch.l { grid-column:1; grid-row:2; } .ch.b { grid-column:2; grid-row:2; } .ch.r { grid-column:3; grid-row:2; } .ch.d { grid-column:2; grid-row:3; }
+  .ch.sel { background:linear-gradient(rgba(255,208,64,.3),rgba(255,208,64,.3)),rgba(6,3,12,.92); border-color:var(--gold); box-shadow:0 0 14px rgba(255,208,64,.6); transform:scale(1.06); }
+  .ch.good { background:linear-gradient(rgba(40,200,80,.38),rgba(40,200,80,.38)),rgba(6,3,12,.92); border-color:#4dff5a; box-shadow:0 0 14px rgba(77,255,90,.6); }
+  .ch.bad { background:linear-gradient(rgba(255,60,50,.38),rgba(255,60,50,.38)),rgba(6,3,12,.92); border-color:#ff5a4a; }
+  .ch.dim { opacity:.6; color:#9ab; }
+  #q-note { text-align:center; margin-top:8px; font-weight:600; font-size:clamp(.85rem,.8vw + .62rem,1.1rem); text-shadow:0 0 5px #000,0 0 3px #000,0 1px 2px #000; min-height:1.3em; }
+  #q-note.good { color:#4dff5a; } #q-note.bad { color:#ff8a7a; }
+  #q-hint { text-align:center; margin-top:4px; font-size:.72rem; color:#bcd; text-shadow:0 0 5px #000,0 0 3px #000; font-weight:500; }
+  #q-meter { left:max(12px,env(safe-area-inset-left)); top:max(12px,env(safe-area-inset-top)); width:min(46vw,250px); }
+  #q-meter .track { position:relative; height:12px; border:1px solid rgba(255,255,255,.5); transform:skewX(-18deg);
+    background:linear-gradient(90deg,#ff4a3a 0,rgba(255,74,58,.15) 44%,rgba(25,224,208,.15) 48%,var(--teal) 100%); }
+  #q-fill { position:absolute; top:-4px; bottom:-4px; width:5px; margin-left:-2.5px; background:#fff; box-shadow:0 0 8px #fff; transition:left .25s; }
+  #q-meter .ends { display:flex; justify-content:space-between; font-size:.56rem; letter-spacing:.14em; margin-top:3px; color:#cde; text-shadow:0 0 4px #000,0 0 3px #000; }
+  #q-score { font-size:.6rem; letter-spacing:.08em; color:var(--gold); margin-top:2px; text-shadow:0 0 4px #000,0 0 3px #000; }
+  /* a phone on its side: the five answers in one row, to leave the road in view */
+  @media (max-height:520px) and (min-width:540px) {
+    #quiz { top:calc(max(8px,env(safe-area-inset-top)) + 44px); width:min(880px,calc(100% - 16px)); }
+    #q-text { padding:.35em .7em; font-size:1rem; }
+    #q-choices { grid-template-columns:repeat(5,minmax(0,1fr)); max-width:none; margin-top:5px; }
+    .ch { font-size:.9rem; padding:.34em .45em; gap:.3em; }
+    .ch.l, .ch.r, .ch.u, .ch.d, .ch.b { grid-column:auto; grid-row:1; }
+    #q-hint { display:none; }
+    #q-note { margin-top:4px; }
+  }
+  #e-sub, #lose-info { color:#cde; font-size:.8rem; line-height:1.6; margin:0 0 12px; }
+  #e-status { min-height:1.3em; font-size:.78rem; color:var(--gold); margin-top:10px; }
+
   /* ---------- overlays ---------- */
   .overlay { position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.5); padding:14px; z-index:5; }
   .overlay.show { display:flex; }
@@ -197,20 +247,15 @@
   <div class="card">
    <div class="col">
     <h1>HOVERSPEED</h1>
-    <div class="tag">FIND EVERY GOAL · TOGETHER</div>
-    <div id="mode" class="seg" role="group" aria-label="Game mode"><button id="m-hyper">Hyperspeed</button><button id="m-classic">Classic</button></div>
+    <div class="tag">WORDS · THEN WHEELS</div>
     <div class="row">
       <div><label for="name">Call sign</label><input id="name" type="text" maxlength="14" autocomplete="off" spellcheck="false"></div>
-      <div style="flex:.8"><label for="seed" id="seed-label">Sector seed</label><input id="seed" type="number" inputmode="numeric" min="1" max="999999"></div>
-      <button id="dice" class="ghost x-only" title="Random seed" aria-label="Random seed">RND</button>
     </div>
-    <label class="chk x-only" id="custom-row"><input id="custom" type="checkbox"> Use my edited level instead of the seed</label>
-    <label id="load-label">Loadout</label>
-    <div id="loadout"></div>
+    <div id="progress"></div>
    </div>
    <div class="col">
     <div class="stack">
-      <button id="solo" class="hot">▶&#xFE0E; Play solo</button>
+      <button id="solo" class="hot">▶&#xFE0E; Start</button>
     </div>
     <div class="split"></div>
     <div class="row">
@@ -218,16 +263,12 @@
       <button id="coop" class="hot">Co-op</button>
     </div>
     <div class="stack">
-      <button id="edit" class="x-only">Level editor</button>
+      <button id="edit">Level editor</button>
       <button id="full" class="ghost">Full screen</button>
     </div>
     <label class="volrow">Music <input class="vol" type="range" min="0" max="100" step="5"></label>
     <div id="menu-status" role="status"></div>
-    <div class="c-only hint">Find the flags in a small open arena. Slow, deliberate craft; recharges move each time they are used; cyan gates are linked.</div>
-    <div class="hint desk c-only">W/S drive · A/D turn · SPACE fire · J jump · H hyperspace (safe on a full charge) · TAB top view · V wireframe · ESC menu</div>
-    <div class="hint desk x-only">W/S or ↑/↓ thrust · A/D or ←/→ turn · Q/E strafe · SPACE fire · TAB top view · V wireframe · M mute · ESC menu</div>
-    <div class="hint touch x-only">Left thumb drives · right thumb fires · arrows strafe</div>
-    <div class="hint touch c-only">Left thumb drives · right thumb fires, jumps and warps</div>
+    <div class="hint" id="extra"></div>
    </div>
   </div>
 </div>
@@ -246,6 +287,17 @@
   </div>
   <div id="room"></div>
   <div id="toast"></div>
+  <div id="q-meter"><div class="track"><div id="q-fill"></div></div></div>
+  <div id="quiz">
+    <div id="q-text"></div>
+    <div id="q-choices">
+      <div class="ch l" id="ch0"><i></i><b>A</b><span></span></div>
+      <div class="ch r" id="ch1"><i></i><b>B</b><span></span></div>
+      <div class="ch u" id="ch2"><i></i><b>C</b><span></span></div>
+      <div class="ch d" id="ch3"><i></i><b>D</b><span></span></div>
+      <div class="ch b" id="ch4"><i></i><b>E</b><span></span></div>
+    </div>
+  </div>
   <div id="stick"><div id="knob"></div></div>
   <div id="strafe" role="group" aria-label="Strafe left or right"><i></i><i></i></div>
   <button id="jump">JUMP</button>
@@ -293,25 +345,9 @@
     <div class="stack">
       <button id="p-resume" class="hot">Resume</button>
       <button id="p-invite">Copy invite link</button>
-      <button id="p-city">Back to the city</button>
-      <button id="p-restart">Restart sector</button>
       <button id="p-quit" class="ghost">Quit to menu</button>
     </div>
     <label class="volrow">Music <input class="vol" type="range" min="0" max="100" step="5"></label>
-  </div>
-</div>
-
-<div id="win" class="overlay">
-  <div class="card" style="text-align:center">
-    <h2>SECTOR CLEARED</h2>
-    <div id="win-time">0:00.0</div>
-    <div id="win-best"></div>
-    <div class="stack">
-      <button id="w-next" class="hot">Next sector ▶&#xFE0E;</button>
-      <button id="w-city">Back to the city</button>
-      <button id="w-again">Replay</button>
-      <button id="w-quit" class="ghost">Menu</button>
-    </div>
   </div>
 </div>
 

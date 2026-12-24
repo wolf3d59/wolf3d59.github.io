@@ -101,6 +101,10 @@ export class Game {
   /** How long I have been in the portal; negative = just came out of it, so it waits until I leave. */
   private portalT = 0;
   onPortal: () => void = () => {};
+  /** One life: being destroyed ends the level instead of costing a few seconds. */
+  oneLife = false;
+  lost = false;
+  lostFor = 0;
   onToast: (text: string, color?: string) => void = () => {};
 
   constructor(public level: Level, public net: Net | null, public name: string, public gen: number, loadout: Loadout = { ammo: 2, speed: 2, armor: 2 }, vehicle: C.Vehicle = C.VEHICLES[0]) {
@@ -223,6 +227,7 @@ export class Game {
     this.shake = 1.4; this.flash = 0.5;
     sfx.derez(1);
     this.net?.sure(["d"]);
+    if (this.oneLife) this.lost = true;
     this.onToast("DEREZZED", "#ff5a4a");
   }
 
@@ -379,7 +384,8 @@ export class Game {
           if (this.portalT >= PORTAL_HOLD) { this.portalT = -1; sfx.warp(); this.onPortal(); return; }
         }
       }
-    } else if (!this.won) {
+    } else if (this.lost) this.lostFor += dt;
+    else if (!this.won) {
       m.respawn -= dt;
       if (m.respawn <= 0) {
         this.spawnMe();

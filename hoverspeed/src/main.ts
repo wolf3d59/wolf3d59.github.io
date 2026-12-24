@@ -1,12 +1,15 @@
 // Entry point: menu, HUD, room flow, and the frame loop.
+//
+// Every level is earned: the only way into one is a run at the questions on the
+// quiz road (quiz.ts), which decides what kind of level comes next.
 
-import { model } from "./math.js";
-import { TEALS, shipMesh } from "./mesh.js";
-import { Level, World, buildWorld, generateLevel, validateLevel } from "./level.js";
-import { SECTIONS, nextSection, skyAt } from "./sky.js";
-import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky } from "./classic.js";
+import { Mesh } from "./mesh.js";
+import { Level, cityLevel, generateLevel, validateLevel } from "./level.js";
+import { SECTIONS, skyAt } from "./sky.js";
+import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky, guessLevel } from "./classic.js";
 import { Renderer } from "./renderer.js";
-import { buildStatic, drawFloaters, drawGoal, drawTiles } from "./scene.js";
+import { Quiz, QuizResult, cityChance } from "./quiz.js";
+import { addExtra, clearExtra, extraCount } from "./words.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
@@ -27,26 +30,22 @@ try {
   throw e;
 }
 
-type Mode = "menu" | "game" | "editor";
+type Mode = "menu" | "quiz" | "game" | "editor";
 let mode: Mode = "menu";
 let wire = store.get("hoverspeed.wire") === "1";
 let game: Game | null = null;
 let net: Net | null = null;
 let editor: Editor | null = null;
 let paused = false;
-let winShown = false;
 let fromEditor = false;
-let attract: World | null = null;
-let attractSeed = "";
 let helloTimer = 0;
-let lastHello = 0;
-const menuShip = shipMesh(TEALS[0]);
+const quiz = new Quiz();
 
 // ---------------------------------------------------------------------------
 // menu fields
 // ---------------------------------------------------------------------------
 
-const nameIn = $<HTMLInputElement>("name"), seedIn = $<HTMLInputElement>("seed"), codeIn = $<HTMLInputElement>("code"), customIn = $<HTMLInputElement>("custom");
+const nameIn = $<HTMLInputElement>("name"), codeIn = $<HTMLInputElement>("code");
 const params = new URLSearchParams(location.search);
 nameIn.value = store.get("hoverspeed.name") || "PILOT-" + Math.floor(100 + Math.random() * 900);
 codeIn.value = (params.get("room") || "").toUpperCase();
@@ -58,8 +57,21 @@ function customLevel(): Level | null {
   if (!raw) return null;
   try { return noPortal(validateLevel(JSON.parse(raw))); } catch { return null; }
 }
-function refreshCustom() { $("custom-row").classList.toggle("show", !!customLevel()); if (!customLevel()) customIn.checked = false; }
-refreshCustom();
+
+/** How far along: the classic level and the city level that come next. */
+const classicAt = () => Math.max(1, Math.min(LAST_CLASSIC, parseInt(store.get("hoverspeed.level") || "1", 10) || 1));
+const cityAt = () => Math.max(1, parseInt(store.get("hoverspeed.city") || "1", 10) || 1);
+function refreshMenu() {
+  $("progress").textContent = `NEXT · CLASSIC ${classicAt()} · CITY ${cityAt()}`;
+  const box = $("extra"), n = extraCount();
+  box.textContent = n ? `+${n} of your own` : "";
+  if (n) {
+    const b = document.createElement("button");
+    b.className = "ghost"; b.textContent = "Remove";
+    b.onclick = () => { clearExtra(); refreshMenu(); };
+    box.appendChild(b);
+  }
+}
 
 // ---- loadout: six points to split between ammo, speed and armor
 let loadout: Loadout = { ammo: 2, speed: 2, armor: 2 };
@@ -68,35 +80,6 @@ try {
   const ok = (v: any) => Number.isInteger(v) && v >= 1 && v <= 4;
   if (l && ok(l.ammo) && ok(l.speed) && ok(l.armor) && l.ammo + l.speed + l.armor <= LOADOUT_POINTS) loadout = { ammo: l.ammo, speed: l.speed, armor: l.armor };
 } catch { /* keep the default */ }
-function renderLoadout() {
-  if (classic) { renderVehicles(); return; }
-  const box = $("loadout"), left = LOADOUT_POINTS - loadout.ammo - loadout.speed - loadout.armor;
-  $("load-label").textContent = `Loadout — trade ammo, speed and armor (${left} point${left === 1 ? "" : "s"} spare)`;
-  box.innerHTML = "";
-  const rows: [keyof Loadout, string, (v: number) => string][] = [
-    ["ammo", "AMMO", (v) => `${AMMO_FOR[v]} rounds`],
-    ["speed", "SPEED", (v) => (v === 2 ? "standard" : `${v < 2 ? "−" : "+"}${Math.abs(Math.round((SPEED_FOR[v] - 1) * 100))}% thrust`)],
-    ["armor", "ARMOR", (v) => `${HULL_FOR[v]} hull`],
-  ];
-  for (const [key, label, describe] of rows) {
-    const v = loadout[key], row = document.createElement("div");
-    row.className = "lr";
-    const name = document.createElement("span"); name.textContent = label;
-    const btn = (text: string, d: number, enabled: boolean) => {
-      const b = document.createElement("button");
-      b.textContent = text; b.disabled = !enabled;
-      b.setAttribute("aria-label", `${d < 0 ? "Less" : "More"} ${label.toLowerCase()}`);
-      b.onclick = () => { loadout[key] += d; store.set("hoverspeed.loadout", JSON.stringify(loadout)); renderLoadout(); };
-      return b;
-    };
-    const pips = document.createElement("div"); pips.className = "pips";
-    for (let i = 1; i <= 4; i++) { const p = document.createElement("i"); if (i <= v) p.className = "on"; pips.appendChild(p); }
-    const val = document.createElement("span"); val.className = "val"; val.textContent = describe(v);
-    row.append(name, btn("−", -1, v > 1), pips, btn("+", 1, v < 4 && left > 0), val);
-    box.appendChild(row);
-  }
-}
-
 // ---- classic mode: pick one of four vehicles; the last is yours to balance
 let vehicleIx = Math.max(0, Math.min(3, parseInt(store.get("hoverspeed.vehicle") || "0", 10) || 0));
 const custom: Vehicle = { ...VEHICLES[3] };
@@ -106,62 +89,7 @@ try {
   if (v && ok("speed") && ok("shields") && ok("ammo") && v.speed + v.shields + v.ammo <= VEHICLE_POINTS) Object.assign(custom, { speed: v.speed, shields: v.shields, ammo: v.ammo });
 } catch { /* keep the default */ }
 const vehicle = (): Vehicle => (vehicleIx === 3 ? custom : VEHICLES[vehicleIx]);
-function renderVehicles() {
-  const box = $("loadout"), v = vehicle(), mine = vehicleIx === 3, left = VEHICLE_POINTS - custom.speed - custom.shields - custom.ammo;
-  $("load-label").textContent = mine ? `Vehicle — ${left} point${left === 1 ? "" : "s"} spare` : "Vehicle";
-  box.innerHTML = "";
-  const tabs = document.createElement("div"); tabs.className = "seg";
-  VEHICLES.forEach((q, i) => {
-    const b = document.createElement("button");
-    b.textContent = q.name; b.setAttribute("aria-pressed", String(i === vehicleIx));
-    b.onclick = () => { vehicleIx = i; store.set("hoverspeed.vehicle", String(i)); renderVehicles(); };
-    tabs.appendChild(b);
-  });
-  box.appendChild(tabs);
-  for (const key of ["speed", "shields", "ammo"] as const) {
-    const row = document.createElement("div"); row.className = "lr";
-    const name = document.createElement("span"); name.textContent = key.toUpperCase();
-    const btn = (text: string, d: number, on: boolean) => {
-      const b = document.createElement("button");
-      b.textContent = text; b.disabled = !on; b.style.visibility = mine ? "" : "hidden";
-      b.setAttribute("aria-label", `${d < 0 ? "Less" : "More"} ${key}`);
-      b.onclick = () => { custom[key] += d; store.set("hoverspeed.vehicle3", JSON.stringify(custom)); renderVehicles(); };
-      return b;
-    };
-    const pips = document.createElement("div"); pips.className = "pips";
-    for (let i = 1; i <= VEHICLE_MAX[key]; i++) { const p = document.createElement("i"); if (i <= v[key]) p.className = "on"; pips.appendChild(p); }
-    const val = document.createElement("span"); val.className = "val"; val.textContent = key === "ammo" ? `${v.ammo * ROUNDS_PER_AMMO} rounds` : String(v[key]);
-    row.append(name, btn("−", -1, custom[key] > 1), pips, btn("+", 1, custom[key] < VEHICLE_MAX[key] && left > 0), val);
-    box.appendChild(row);
-  }
-}
 
-// ---- which game: hyperspeed in the city (the default), or straight to the classic
-// arenas. A link with only a seed predates the choice and means a city sector.
-const asked = params.get("mode") || (params.get("seed") ? "hyperspeed" : store.get("hoverspeed.mode"));
-let classic = asked === "classic";
-function setClassic(on: boolean) {
-  classic = on;
-  $("m-hyper").setAttribute("aria-pressed", String(!on)); $("m-classic").setAttribute("aria-pressed", String(on));
-  $("menu").classList.toggle("classic", on);
-  $("seed-label").textContent = on ? "Start level" : "Sector seed";
-  seedIn.max = String(on ? LAST_CLASSIC : 999999);
-  seedIn.value = on ? store.get("hoverspeed.level") || "1" : store.get("hoverspeed.seed") || String(1 + Math.floor(Math.random() * 9999));
-  renderLoadout();
-}
-const pickMode = (on: boolean) => { store.set("hoverspeed.mode", on ? "classic" : "hyperspeed"); setClassic(on); };
-$("m-hyper").onclick = () => pickMode(false);
-$("m-classic").onclick = () => pickMode(true);
-setClassic(classic);
-if (params.get("seed")) seedIn.value = params.get("seed")!;
-
-const seedValue = () => Math.max(1, Math.min(classic ? LAST_CLASSIC : 999999, parseInt(seedIn.value, 10) || 1));
-const saveSeed = () => store.set(classic ? "hoverspeed.level" : "hoverspeed.seed", String(seedValue()));
-function chosenLevel(): Level {
-  if (classic) return classicLevel(seedValue());
-  const c = customIn.checked ? customLevel() : null;
-  return c ?? generateLevel(seedValue());
-}
 const status = (s: string) => { $("menu-status").textContent = s; };
 const pilot = () => (nameIn.value.trim() || "PILOT").slice(0, 14);
 
@@ -169,135 +97,149 @@ function show(m: Mode) {
   mode = m;
   releaseInput();
   $("menu").classList.toggle("show", m === "menu");
-  $("hud").classList.toggle("show", m === "game");
+  $("hud").classList.toggle("show", m === "game" || m === "quiz");
+  $("hud").classList.toggle("quizzing", m === "quiz");
   $("editor").classList.toggle("show", m === "editor");
-  for (const id of ["pause", "win", "ed-dialog"]) $(id).classList.remove("show");
-  paused = false; winShown = false;
-  if (m === "menu") { attractSeed = ""; refreshCustom(); }
+  for (const id of ["pause", "ed-dialog"]) $(id).classList.remove("show");
+  paused = false;
+  if (m !== "quiz") quiz.stop();
+  if (m === "menu" || m === "quiz") renderer.setStatic(new Mesh()); // the road is drawn afresh every frame
+  if (m === "menu") { refreshMenu(); $("solo").focus(); }
 }
 
 // ---------------------------------------------------------------------------
 // starting / leaving games
 // ---------------------------------------------------------------------------
 
-/** The city sector left behind through its portal, to come back to as it was. */
-let away: { level: Level; elapsed: number; mask: number; pads: string; sky: number } | null = null;
+/** What the player set out to do, which decides where a finished run at the questions leads. */
+let intent: { coop: boolean; custom: Level | null } = { coop: false, custom: null };
+/** The level the last run at the questions earned. Only passing it moves the counters on. */
+let earned: { kind: "city" | "classic" | "guess" | "custom"; n: number; level: Level } | null = null;
+let launching = false;
 
-function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", sky = 0) {
-  if (level.classic && game?.level.portal && !game.won) away = { level: game.level, elapsed: game.elapsed, mask: game.mask, pads: game.padBits, sky: game.sky0 };
-  const back = !level.classic && !!away && away.level.seed === level.seed && elapsed > 0;
-  if (!level.classic) away = null;
-  game = new Game(level, net, pilot(), gen, loadout, vehicle());
+/** The only way into a level. */
+function startQuiz(coop: boolean, custom: Level | null = null) {
+  if (coop && !/^[A-Za-z0-9_-]{4,24}$/.test(codeIn.value.trim())) { status("Room codes are 4–24 letters, digits, - or _."); codeIn.focus(); return; }
+  unlockAudio();
+  store.set("hoverspeed.name", pilot());
+  status("");
+  net?.close();
+  net = null; game = null; earned = null; launching = false;
+  clearInterval(helloTimer);
+  intent = { coop, custom };
+  show("quiz");
+  quiz.begin();
+}
+
+/** The run is over: straight into whatever it earned, with nothing said about it. */
+quiz.onDone = (res: QuizResult) => {
+  if (res.verdict === "guess") earned = { kind: "guess", n: 0, level: guessLevel() };
+  else if (intent.custom) earned = { kind: "custom", n: 0, level: intent.custom };
+  else if (Math.random() < cityChance(res.wrong)) earned = { kind: "city", n: cityAt(), level: cityLevel(cityAt()) };
+  else earned = { kind: "classic", n: classicAt(), level: classicLevel(classicAt()) };
+  sfx.warp();
+  if (intent.coop && earned.kind !== "guess") void joinRoom(earned.level);
+  else startGame(earned.level, 1);
+};
+
+function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", sky = -1) {
+  launching = false;
+  clearInterval(helloTimer);
+  if (sky < 0) {
+    // a different time of day each time out
+    const plays = (parseInt(store.get("hoverspeed.plays") || "0", 10) || 0) + 1;
+    store.set("hoverspeed.plays", String(plays));
+    sky = plays % SECTIONS.length;
+  }
+  game = new Game(level, net, pilot(), gen, loadout, earned?.kind === "guess" ? VEHICLES[0] : vehicle());
+  game.oneLife = true;
   game.elapsed = elapsed;
   game.sky0 = sky;
   game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
   game.syncPads(pads, true);
   $("hud").classList.toggle("classic", !!level.classic);
-  $("win").querySelector("h2")!.textContent = level.classic ? "LEVEL CLEARED" : "SECTOR CLEARED";
-  $("w-next").textContent = level.classic ? "Next level ▶\uFE0E" : "Next sector ▶\uFE0E";
-  $("p-restart").textContent = level.classic ? "Restart level" : "Restart sector";
   game.onToast = toast;
-  game.onPortal = () => switchLevel(classicLevel(parseInt(store.get("hoverspeed.level") || "1", 10) || 1));
-  if (back) game.startAtPortal();
-  for (const id of ["w-city", "p-city"]) $(id).style.display = away ? "" : "none";
   const pips = $("pips");
   pips.innerHTML = "";
   hudHp = hudAmmo = hudEnergy = -1;
   level.goals.forEach(() => pips.appendChild(document.createElement("i")));
   $("room").textContent = net ? `ROOM ${net.code}` : level.name.toUpperCase();
   show("game");
-  toast(level.name.toUpperCase(), "#19e0d0");
+  game.flash = 0.6;
 }
 
 function leave() {
   net?.close();
-  net = null; game = null; away = null;
+  net = null; game = null; earned = null; launching = false;
   clearInterval(helloTimer);
   if (fromEditor) { fromEditor = false; openEditor(); } else show("menu");
 }
 
-/** Start a level for everyone in the room, at the next time of day unless told otherwise. */
-function switchLevel(level: Level, sky = game ? nextSection(game.skyPhase) : 0) {
-  const gen = (game?.gen ?? 0) + 1;
-  startGame(level, gen, 0, 0, "", sky);
-  net?.sure(["lvl", gen, level, 0, 0, "", sky]);
+/** After a level, won or lost: the next one has to be earned again. */
+function again() {
+  if (fromEditor) { leave(); return; }
+  startQuiz(intent.coop);
 }
 
-/** Back through the portal, for everyone, with the goals already found still found. */
-function returnToCity() {
-  if (!away) return;
-  const a = away, gen = (game?.gen ?? 0) + 1;
-  startGame(a.level, gen, a.elapsed, a.mask, a.pads, a.sky);
-  net?.sure(["lvl", gen, a.level, a.elapsed, a.mask, a.pads, a.sky]);
-}
+/** Levels offered by the pilots already in the room, while joining. */
+let offers: { from: number; gen: number; level: Level; elapsed: number; mask: number; pads: string; sky: number; over: boolean }[] = [];
 
-async function joinRoom() {
+async function joinRoom(mine: Level) {
   const code = codeIn.value.trim().toUpperCase();
-  if (!/^[A-Za-z0-9_-]{4,24}$/.test(code)) { status("Room codes are 4–24 letters, digits, - or _."); codeIn.focus(); return; }
-  status("Connecting to the lobby…");
-  store.set("hoverspeed.name", pilot());
+  launching = true;
   let n: Net;
-  try { n = await Net.connect(code); } catch (e) { status(lobbyErrorText(e)); return; }
-  if (mode !== "menu") { n.close(); return; }
+  // no lobby, no waiting about: play it alone
+  try { n = await Net.connect(code); } catch { if (launching && mode === "quiz") startGame(mine, 1); return; }
+  if (mode !== "quiz" || !launching) { n.close(); return; }
   net = n;
   history.replaceState(null, "", location.pathname + "?room=" + encodeURIComponent(code));
   n.onMessage = onNet;
   n.onLeave = (id) => game?.dropRemote(id);
   n.onFatal = (why) => { leave(); status("Disconnected: " + why); };
-  if (n.others().length === 0) {
-    status("");
-    startGame(chosenLevel(), 1);
-    return;
-  }
-  // someone is already playing: ask for their level until one answers
-  status("Syncing the level from the room…");
+  if (n.others().length === 0) { startGame(mine, 1); return; }
+  // someone is already here: play their level if it is still going, else bring this one
+  offers = [];
   let tries = 0;
   const ask = () => {
     if (!net || game) { clearInterval(helloTimer); return; }
-    if (++tries > 16) { clearInterval(helloTimer); status(""); startGame(chosenLevel(), 1); return; }
+    const live = offers.filter((o) => !o.over).sort((a, b) => b.gen - a.gen || a.from - b.from)[0];
+    if (live) { startGame(live.level, live.gen, live.elapsed, live.mask, live.pads, live.sky); return; }
+    if (offers.length || ++tries > 8) {
+      const gen = Math.max(0, ...offers.map((o) => o.gen)) + 1;
+      startGame(mine, gen);
+      return;
+    }
     net.sure(["hello"]);
   };
   ask();
-  helloTimer = window.setInterval(ask, 750);
+  helloTimer = window.setInterval(ask, 600);
 }
 
 function onNet(from: number, m: any[]) {
   if (!net) return;
   if (m[0] === "hello") {
-    // answered by the lowest id that is not the one asking
-    if (game && Math.min(net.selfId, ...net.others().filter((i) => i !== from)) === net.selfId) {
-      net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask, game.padBits, game.sky0], from);
-    }
+    if (game) net.sure(["lvl", game.gen, game.level, +game.elapsed.toFixed(2), game.mask, game.padBits, game.sky0, game.won ? 1 : 0], from);
     return;
   }
   if (m[0] === "lvl") {
-    const gen = typeof m[1] === "number" ? m[1] : 0;
-    const sky = typeof m[6] === "number" && m[6] >= 0 && m[6] < 1e4 ? m[6] : 0;
-    // two pilots started the same level at once: agree on the lower id's sky
-    if (game && gen === game.gen && from < net.selfId) game.sky0 = sky;
-    if (game && (gen < game.gen || (gen === game.gen && (from > net.selfId || JSON.stringify(m[2]) === JSON.stringify(game.level))))) return;
+    // only while joining: nobody is moved to another level in the middle of one
+    if (game || !launching) return;
     let level: Level;
     try { level = validateLevel(m[2]); } catch { return; }
-    clearInterval(helloTimer);
-    status("");
-    startGame(level, gen, typeof m[3] === "number" ? m[3] : 0, typeof m[4] === "number" ? m[4] : 0, typeof m[5] === "string" ? m[5] : "", sky);
+    const num = (v: any) => (typeof v === "number" && isFinite(v) ? v : 0), mask = num(m[4]);
+    const over = !!m[7] || level.goals.every((_, i) => mask & (1 << i));
+    offers.push({ from, gen: num(m[1]), level, elapsed: num(m[3]), mask, pads: typeof m[5] === "string" ? m[5] : "", sky: m[6] >= 0 && m[6] < 1e4 ? num(m[6]) : 0, over });
     return;
   }
-  if (!game) return;
-  // a peer is on a newer level than us: ask for it
-  if (m[0] === "s" && typeof m[1] === "number" && m[1] > game.gen && performance.now() - lastHello > 1000) {
-    lastHello = performance.now();
-    net.sure(["hello"], from);
-  }
-  game.onNet(from, m);
+  game?.onNet(from, m);
 }
 
 function openEditor() {
   editor?.destroy();
-  editor = new Editor(renderer, customLevel() ?? generateLevel(seedValue()), (l) => {
+  editor = new Editor(renderer, customLevel() ?? generateLevel(1 + Math.floor(Math.random() * 9999)), (l) => {
     fromEditor = true;
     editor?.destroy(); editor = null;
-    startGame(noPortal(l), 1);
+    startQuiz(false, noPortal(l)); // an edited level is earned like any other
   }, () => { editor?.destroy(); editor = null; show("menu"); });
   show("editor");
 }
@@ -361,7 +303,7 @@ function updateHud(g: Game) {
   if (hp !== hudHp) {
     hudHp = hp;
     $("hp-fill").style.width = Math.min(100, (hp / g.maxHp) * 100) + "%";
-    $("hp-txt").textContent = g.me.alive || g.won ? `${g.classic ? "SHIELDS" : "HULL"} ${hp}` : "REZZING…";
+    $("hp-txt").textContent = g.me.alive || g.won ? `${g.classic ? "SHIELDS" : "HULL"} ${hp}` : g.lost ? "DEREZZED" : "REZZING…";
   }
   const ammo = Math.floor(g.me.ammo);
   if (ammo !== hudAmmo) {
@@ -396,20 +338,15 @@ function updateHud(g: Game) {
     const txt = `ROOM ${net.code} · ${net.others().length + 1} PILOT${net.others().length ? "S" : ""}`;
     if ($("room").textContent !== txt) $("room").textContent = txt;
   }
-  if (g.won && !winShown && g.wonFor > 3) {
-    winShown = true;
-    $("win-time").textContent = fmt(g.finish);
-    let best = "";
-    if (g.level.classic) { store.set("hoverspeed.level", String(Math.min(LAST_CLASSIC, g.level.classic + 1))); if (classic) seedIn.value = store.get("hoverspeed.level") || seedIn.value; }
-    if (g.level.classic || g.level.name.startsWith("Sector")) {
-      const key = "hoverspeed.best." + (g.level.classic ? "classic" : "") + g.level.seed, prev = parseFloat(store.get(key) || "");
-      if (!(prev <= g.finish)) { store.set(key, g.finish.toFixed(2)); best = isFinite(prev) ? `NEW BEST · WAS ${fmt(prev)}` : "FIRST CLEAR"; }
-      else best = `BEST ${fmt(prev)}`;
+  // won or destroyed, it is straight back to the words; only the level this pilot
+  // earned (not one a friend brought to the room) moves the counters on
+  if (g.won && g.wonFor > 2.6) {
+    if (earned && (earned.kind === "city" || earned.kind === "classic") && earned.level.name === g.level.name && earned.level.seed === g.level.seed) {
+      if (earned.kind === "classic") store.set("hoverspeed.level", String(Math.min(LAST_CLASSIC, earned.n + 1)));
+      else store.set("hoverspeed.city", String(earned.n + 1));
     }
-    $("win-best").textContent = best;
-    releaseInput();
-    $("win").classList.add("show");
-  }
+    again();
+  } else if (g.lost && g.lostFor > 1.8) again();
 }
 
 // ---------------------------------------------------------------------------
@@ -442,16 +379,16 @@ setVolume(Math.max(0, Math.min(100, parseInt(store.get("hoverspeed.music") ?? "3
 function updateMusic(g: Game | null) {
   if (!music) return;
   const m = music.mood;
-  m.scene = !g ? "menu" : g.level.classic ? "classic" : "city";
-  m.won = !!g?.won; m.muffled = !!g && !g.won && (paused || !g.me.alive);
-  if (!g) { m.heat = 0; return; }
+  m.scene = g ? (g.level.classic ? "classic" : "city") : mode === "quiz" ? "city" : "menu";
+  m.won = !!g?.won; m.muffled = g ? !g.won && (paused || !g.me.alive) : paused;
+  if (!g) { m.heat = mode === "quiz" ? 0.15 + quiz.heat * 0.6 : 0; return; }
   const found = g.collected.filter(Boolean).length / g.collected.length;
   let near = 0;
   for (const e of g.enemies) if (e.alive) near = Math.max(near, 1 - Math.hypot(e.x - g.me.x, e.z - g.me.z) / 80);
   m.heat = Math.min(1, 0.1 + found * 0.45 + Math.max(0, near) * 0.6);
 }
 function setPause(p: boolean) {
-  if (mode !== "game" || winShown) return;
+  if (mode !== "game" && mode !== "quiz") return;
   paused = p;
   releaseInput();
   $("pause").classList.toggle("show", p);
@@ -459,11 +396,9 @@ function setPause(p: boolean) {
   $("pause-info").textContent = net ? `Room ${net.code} — the game keeps running for everyone.` : "";
   $("p-invite").style.display = net ? "" : "none";
 }
-const nextLevel = (): Level => game?.level.classic ? classicLevel(game.level.classic + 1) : generateLevel(game && game.level.name.startsWith("Sector") ? game.level.seed + 1 : 1 + Math.floor(Math.random() * 9999));
 
-$("dice").onclick = () => { seedIn.value = String(1 + Math.floor(Math.random() * 9999)); customIn.checked = false; };
-$("solo").onclick = () => { unlockAudio(); store.set("hoverspeed.name", pilot()); saveSeed(); status(""); startGame(chosenLevel(), 1); };
-$("coop").onclick = () => { unlockAudio(); saveSeed(); void joinRoom(); };
+$("solo").onclick = () => startQuiz(false);
+$("coop").onclick = () => startQuiz(true);
 $("edit").onclick = () => { unlockAudio(); openEditor(); };
 codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
 $("b-view").onclick = () => setWire(!wire);
@@ -472,16 +407,25 @@ $("b-mute").onclick = () => { setMuted(!muted); $("b-mute").style.opacity = mute
 $("b-menu").onclick = () => setPause(!paused);
 $("p-resume").onclick = () => setPause(false);
 $("p-quit").onclick = leave;
-$("p-restart").onclick = () => { if (game) switchLevel(game.level, game.skyPhase % SECTIONS.length); };
 $("p-invite").onclick = () => {
   if (!net) return;
   const url = location.origin + location.pathname + "?room=" + encodeURIComponent(net.code);
   navigator.clipboard?.writeText(url).then(() => { $("pause-info").textContent = "Invite link copied."; }, () => { $("pause-info").textContent = url; });
 };
-$("w-next").onclick = () => switchLevel(nextLevel());
-$("w-again").onclick = () => { if (game) switchLevel(game.level); };
-$("w-quit").onclick = leave;
-$("w-city").onclick = $("p-city").onclick = returnToCity;
+
+// ---- your own questions: drop a text file anywhere on the menu
+window.addEventListener("dragover", (e) => { if (mode === "menu") { e.preventDefault(); document.body.classList.add("dropping"); } });
+window.addEventListener("dragleave", () => document.body.classList.remove("dropping"));
+window.addEventListener("drop", (e) => {
+  e.preventDefault();
+  document.body.classList.remove("dropping");
+  if (mode !== "menu") return;
+  const files = [...(e.dataTransfer?.files ?? [])];
+  void Promise.all(files.map((f) => (f.size < 2e6 ? f.text() : ""))).then((texts) => {
+    const n = texts.reduce((sum, t) => sum + addExtra(t), 0);
+    refreshMenu();
+  });
+});
 
 holdButton($("jump"), "jump"); holdButton($("hyper"), "hyper");
 initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {
@@ -500,7 +444,7 @@ document.addEventListener("visibilitychange", () => {
   hushAudio(document.hidden);
   if (!document.hidden) return;
   releaseInput();
-  if (mode === "game" && !net && !paused) setPause(true);
+  if ((mode === "quiz" || (mode === "game" && !net)) && !paused) setPause(true);
 });
 
 // ---- touch devices
@@ -535,7 +479,7 @@ function frame(now: number) {
   if (mode === "game" && game) {
     if (!paused || net) {
       // fixed-size substeps, so a slow device still runs the world in real time
-      const c = paused || winShown ? { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false } : readControls();
+      const c = paused || game.won ? { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false } : readControls();
       for (let rem = Math.min(0.25, Math.max(0, raw)); rem > 1e-4; rem -= 1 / 30) game.update(Math.min(rem, 1 / 30), c);
     }
     game.topDown = topDown;
@@ -547,21 +491,11 @@ function frame(now: number) {
     editor.draw(dt);
     phase = 0;
   } else {
-    // attract mode: a slow drift through the sector the seed field describes
-    const seed = (classic ? (wire ? "w" : "c") : "") + (!classic && customIn.checked ? 0 : seedValue());
-    if (!attract || seed !== attractSeed) {
-      attractSeed = seed;
-      attract = buildWorld(chosenLevel());
-      renderer.setStatic(buildStatic(attract, true, !wire));
-    }
-    const l = attract.level, sp = l.spawn, a = clock * 0.06;
-    renderer.begin();
-    renderer.setCamera({ eye: [sp.x + Math.sin(a * 3) * 4, 9 + Math.sin(clock * 0.21) * 3, sp.z - 22], target: [sp.x + Math.sin(a * 2) * 10, 12, sp.z + 60], up: [0, 1, 0], fov: 1.15, fogScale: 1 });
-    drawFloaters(renderer, attract, clock, !wire);
-    if (l.tiles) drawTiles(renderer, l.tiles, clock);
-    retro = l.classic ?? 0;
-    l.goals.forEach((g, i) => drawGoal(renderer, g.x, g.z, clock, false, i * 1.7));
-    renderer.mesh(menuShip, model(sp.x, 0.6 + Math.sin(clock * 2.6) * 0.1, sp.z, Math.sin(clock * 0.4) * 0.3, 0, Math.sin(clock * 0.7) * 0.06));
+    // the road: behind the menu with nobody on it, or with the questions over it
+    const asking = mode === "quiz" && !paused && !launching;
+    if (!paused) quiz.update(dt, asking ? readControls() : undefined);
+    quiz.draw(renderer);
+    hit = quiz.hit; flash = quiz.flash;
   }
   updateMusic(mode === "game" ? game : null);
   renderer.render({ gloss: retro && !wire && !(topDown && mode === "game") ? 0.38 : 0, wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
@@ -569,4 +503,4 @@ function frame(now: number) {
 requestAnimationFrame(frame);
 
 // debugging / automated test hooks
-(window as any).hoverspeed = { get game() { return game; }, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };
+(window as any).hoverspeed = { get game() { return game; }, quiz, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };
