@@ -160,7 +160,7 @@ export const ENEMY_RED: Vec3 = [1.0, 0.16, 0.12];
  * triangles; flat roof; a trapezoid sloping/tapering down to a low thruster
  * panel; a trapezoid rising from the floor to meet it; side panels to match.
  */
-export function shipMesh(body: Vec3, outline?: Vec3): Mesh {
+export function shipMesh(body: Vec3, outline?: Vec3, engine: Vec3 = [1, 0.75, 0.35]): Mesh {
   const W = 1.265, NW = 0.66, H = 0.95, RW = 0.86, RT = 0.74, RB = 0.3; // 10% wider than v1, same height
   const ZN = 2.7, ZF = 0.7, ZR = -1.0, ZB = -2.5;
   const m = new Mesh();
@@ -195,7 +195,7 @@ export function shipMesh(body: Vec3, outline?: Vec3): Mesh {
     m.poly([[s * W, 0, ZR], [s * W, H, ZR], [s * RW, RT, ZB], [s * RW, RB, ZB]], mid, 0.22, true, lc);
   }
   // thruster nozzles (glow)
-  const hot: Vec3 = [1, 0.75, 0.35];
+  const hot = engine;
   m.center = [0, 0.5, 0];
   for (const s of [1, -1]) {
     const x0 = s * 0.08, x1 = s * (RW - 0.06);

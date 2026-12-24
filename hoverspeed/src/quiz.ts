@@ -98,7 +98,9 @@ function branchPose(b: Branch, u: number): Pose {
   return q;
 }
 
-const ship = shipMesh(TEALS[0]), tank = shipMesh(ENEMY_RED), redBolt = boltMesh(EBOLT);
+/** On the road the engines burn low and red, like tail lights; the levels are where they run white. */
+const TAIL: Vec3 = [1, 0.07, 0.04];
+const ship = shipMesh(TEALS[0], undefined, TAIL), tank = shipMesh(ENEMY_RED), redBolt = boltMesh(EBOLT);
 const NONE: Controls = { thrust: 0, turn: 0, strafe: 0, fire: false, jump: false, hyper: false };
 const ease = (t: number) => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
@@ -325,7 +327,7 @@ export class Quiz {
     }
     if (Math.random() < dt * 70) {
       const o = Math.random() < 0.5 ? 0.42 : -0.42, c2 = this.craft();
-      this.fx.spark(c2[0] - fx * 2.6 - fz * o, c2[1] + 0.45, c2[2] - fz * 2.6 + fx * o, fx * (v - 14), (Math.random() - 0.5) * 2, fz * (v - 14), this.boost > 0.3 ? GOLD : [0.5, 1, 1], 0.3, 0.2);
+      this.fx.spark(c2[0] - fx * 2.6 - fz * o, c2[1] + 0.45, c2[2] - fz * 2.6 + fx * o, fx * (v - 14), (Math.random() - 0.5) * 2, fz * (v - 14), TAIL, 0.3, 0.2);
     }
     this.fx.update(dt);
 
@@ -434,7 +436,7 @@ export class Quiz {
 
     const p = this.car, c = this.craft(), fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
     r.mesh(ship, model(c[0], c[1], c[2], p.yaw, p.pitch + this.nose, this.roll + Math.sin(this.t * 38) * this.wob * 0.22));
-    r.glow(c[0] - fx * 2.75, c[1] + 0.5, c[2] - fz * 2.75, 0.9 + this.boost * 0.9, this.boost > 0.3 ? GOLD : [1, 0.7, 0.3], 0.45 + this.boost * 0.4);
+    r.glow(c[0] - fx * 2.75, c[1] + 0.5, c[2] - fz * 2.75, 0.8 + this.boost * 0.9, TAIL, 0.5 + this.boost * 0.4);
 
     if (this.phase === "tank") {
       // up from behind, one shot, and away again

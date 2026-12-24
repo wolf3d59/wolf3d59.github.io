@@ -60,7 +60,9 @@ const enemyMesh = shipMesh(ENEMY_RED);
 const eliteMesh = shipMesh([0.02, 0.02, 0.03], ELITE_GREEN);
 const MEAN_ORANGE: Vec3 = [1.0, 0.55, 0.08];
 const meanMesh = shipMesh(MEAN_ORANGE);
-const teal: Mesh[] = TEALS.map((c) => shipMesh(c));
+/** In the levels the players' engines run white hot. */
+const WHITE_HOT: Vec3 = [1, 0.98, 0.92];
+const teal: Mesh[] = TEALS.map((c) => shipMesh(c, undefined, WHITE_HOT));
 
 export class Game {
   world: World;
@@ -394,7 +396,7 @@ export class Game {
         this.fx.column(m.x, m.z, TEALS[this.myId % TEALS.length], 0.7, 40, 2);
       }
     }
-    if (m.alive) this.thrusterTrail(m, [0.5, 1, 1], dt);
+    if (m.alive) this.thrusterTrail(m, [1, 1, 1], dt);
 
     // --- other players (dead-reckon, ease toward the last snapshot)
     for (const p of this.remotes.values()) {
@@ -808,18 +810,18 @@ export class Game {
       r.addQuad([p.x - s, 0.09, p.z - s], [p.x + s, 0.09, p.z - s], [p.x + s, 0.09, p.z + s], [p.x - s, 0.09, p.z + s], HEAL, a);
     });
 
-    const ship = (b: Body, mesh: Mesh, col: Vec3, phase: number, glow: number) => {
+    const ship = (b: Body, mesh: Mesh, col: Vec3, phase: number, glow: number, engine: Vec3 = [1, 0.7, 0.3]) => {
       r.mesh(mesh, this.shipMatrix(b, phase), 1, glow);
       const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), sw = 1.7;
       const q = (f: number, s: number): Vec3 => [b.x + fx * f - fz * s, 0.06, b.z + fz * f + fx * s];
       r.addQuad(q(3.2, -sw * 0.6), q(3.2, sw * 0.6), q(-2.9, sw), q(-2.9, -sw), col, 0.1);
       if (b.thr > 0.1) {
-        r.glow(b.x - fx * 2.75, 1.12 + (b.y ?? 0), b.z - fz * 2.75, 0.5 + b.thr * 0.4, [1, 0.7, 0.3], 0.45 * b.thr);
+        r.glow(b.x - fx * 2.75, 1.12 + (b.y ?? 0), b.z - fz * 2.75, 0.5 + b.thr * 0.4, engine, (engine === WHITE_HOT ? 0.6 : 0.45) * b.thr);
       }
     };
     const m = this.me;
-    if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, 0);
-    for (const p of this.remotes.values()) if (p.alive) ship(p, teal[p.id % teal.length], TEALS[p.id % TEALS.length], p.id, 0);
+    if (m.alive && (m.safe <= 0 || Math.floor(t * 12) % 2 === 0)) ship(m, teal[this.myId % teal.length], TEALS[this.myId % TEALS.length], this.myId, 0, WHITE_HOT);
+    for (const p of this.remotes.values()) if (p.alive) ship(p, teal[p.id % teal.length], TEALS[p.id % TEALS.length], p.id, 0, WHITE_HOT);
     for (const e of this.enemies) if (e.alive) ship(e, this.enemyMesh(e), this.enemyCol(e), e.home.x, e.flash > 0 ? 1.2 : 0);
 
     for (const b of this.bolts) {
