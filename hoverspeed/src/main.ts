@@ -9,7 +9,8 @@ import { SECTIONS, skyAt } from "./sky.js";
 import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky, guessLevel } from "./classic.js";
 import { Renderer } from "./renderer.js";
 import { Quiz, QuizResult, cityChance } from "./quiz.js";
-import { addExtra, clearExtra, extraCount } from "./words.js";
+import { addBank, addExtra, bankCount, clearBank, clearExtra, extraCount } from "./words.js";
+import { readPdf } from "./bank.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
@@ -63,12 +64,12 @@ const classicAt = () => Math.max(1, Math.min(LAST_CLASSIC, parseInt(store.get("h
 const cityAt = () => Math.max(1, parseInt(store.get("hoverspeed.city") || "1", 10) || 1);
 function refreshMenu() {
   $("progress").textContent = `NEXT · CLASSIC ${classicAt()} · CITY ${cityAt()}`;
-  const box = $("extra"), n = extraCount();
-  box.textContent = n ? `+${n} of your own` : "";
+  const box = $("extra"), n = bankCount() || extraCount();
+  box.textContent = bankCount() ? `${n} questions loaded` : n ? `+${n} of your own` : "";
   if (n) {
     const b = document.createElement("button");
     b.className = "ghost"; b.textContent = "Remove";
-    b.onclick = () => { clearExtra(); refreshMenu(); };
+    b.onclick = () => { if (bankCount()) clearBank(); else clearExtra(); refreshMenu(); };
     box.appendChild(b);
   }
 }
@@ -413,19 +414,34 @@ $("p-invite").onclick = () => {
   navigator.clipboard?.writeText(url).then(() => { $("pause-info").textContent = "Invite link copied."; }, () => { $("pause-info").textContent = url; });
 };
 
-// ---- your own questions: drop a text file anywhere on the menu
+// ---- your own questions: drop a file anywhere on the menu, or choose one. A PDF is
+// read as a question-bank export (bank.ts), anything else as one question per line.
+let reading = false;
+async function takeFiles(files: File[]) {
+  if (reading || mode !== "menu") return;
+  reading = true;
+  try {
+    for (const f of files) {
+      if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
+        status("Reading " + f.name + "…");
+        const found = await readPdf(f, (done, of) => status(`Reading page ${done} of ${of}…`));
+        status(!found.length ? "No vocabulary questions found in that file." : addBank(found) ? `${found.length} questions read.` : "This browser has no room to keep them.");
+      } else if (f.size < 2e6) status(`${addExtra(await f.text())} questions added.`);
+    }
+  } catch (e) { status("Could not read that file: " + (e as Error).message); }
+  reading = false;
+  refreshMenu();
+}
 window.addEventListener("dragover", (e) => { if (mode === "menu") { e.preventDefault(); document.body.classList.add("dropping"); } });
 window.addEventListener("dragleave", () => document.body.classList.remove("dropping"));
 window.addEventListener("drop", (e) => {
   e.preventDefault();
   document.body.classList.remove("dropping");
-  if (mode !== "menu") return;
-  const files = [...(e.dataTransfer?.files ?? [])];
-  void Promise.all(files.map((f) => (f.size < 2e6 ? f.text() : ""))).then((texts) => {
-    const n = texts.reduce((sum, t) => sum + addExtra(t), 0);
-    refreshMenu();
-  });
+  void takeFiles([...(e.dataTransfer?.files ?? [])]);
 });
+const pickIn = $<HTMLInputElement>("pick");
+$("load").onclick = () => pickIn.click();
+pickIn.onchange = () => { void takeFiles([...(pickIn.files ?? [])]).then(() => { pickIn.value = ""; }); };
 
 holdButton($("jump"), "jump"); holdButton($("hyper"), "hyper");
 initInput($("stickzone"), $("stick"), $("knob"), $("fire"), $("strafe"), (code) => {

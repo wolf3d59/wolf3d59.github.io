@@ -7,13 +7,20 @@
 //
 // The meaning is optional, and so are the last two wrong answers.
 
+import type { BankQuestion } from "./bank.js";
+
 export interface Question {
   /** Stable id, so that what was missed can be asked again another day. */
   key: string;
   text: string;
-  /** choices[0] is the right one; they are shuffled when asked. */
+  /** choices[0] is the right one, and they are shuffled when asked, unless `fixed`. */
   choices: string[];
   gloss: string;
+  /** From a question bank: the choices stay in their printed order and `right` is the one. */
+  fixed?: boolean;
+  right?: number;
+  /** Why each choice is right or wrong, shown after a miss. */
+  why?: string[];
 }
 
 const BANK = `
@@ -179,6 +186,29 @@ const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catc
 const builtin = parseQuestions(BANK);
 let extra = parseQuestions(get(EXTRA_KEY) || "");
 
+// ---- a question bank read from the player's own file: while there is one, it is what gets asked
+const BANK_KEY = "hoverspeed.bank";
+const fromBank = (b: BankQuestion): Question => ({ key: "b" + b.id, text: b.text, choices: b.choices, gloss: "", fixed: true, right: b.right, why: b.why });
+function loadBank(): Question[] {
+  try {
+    const a = JSON.parse(get(BANK_KEY) || "[]");
+    return Array.isArray(a) ? a.filter((b) => b && typeof b.text === "string" && Array.isArray(b.choices) && Array.isArray(b.why) && b.right >= 0 && b.right < b.choices.length).map(fromBank) : [];
+  } catch { return []; }
+}
+let bank = loadBank();
+export const bankCount = () => bank.length;
+/** Keep these questions (adding to any already kept). False if the browser has no room for them. */
+export function addBank(qs: BankQuestion[]): boolean {
+  let old: BankQuestion[] = [];
+  try { old = JSON.parse(get(BANK_KEY) || "[]"); } catch { /* start again */ }
+  const have = new Set(old.map((b) => b.id)), all = [...old, ...qs.filter((b) => !have.has(b.id))];
+  try { localStorage.setItem(BANK_KEY, JSON.stringify(all)); } catch { return false; }
+  bank = loadBank();
+  return true;
+}
+export function clearBank() { try { localStorage.removeItem(BANK_KEY); } catch { /* ignore */ } bank = []; }
+const everything = () => (bank.length ? bank : [...builtin, ...extra]);
+
 export const extraCount = () => extra.length;
 /** Add questions from a dropped file; returns how many of its lines were usable. */
 export function addExtra(text: string): number {
@@ -211,8 +241,8 @@ const any = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
 /** The next question, never one of `not` (those already asked in this run). */
 export function pickQuestion(not: Set<string>): Question {
-  const all = [...builtin, ...extra].filter((q) => !not.has(q.key));
-  const pool = all.length ? all : [...builtin, ...extra];
+  const all = everything().filter((q) => !not.has(q.key));
+  const pool = all.length ? all : everything();
   const again = pool.filter((q) => state.missed.includes(q.key));
   if (again.length && Math.random() < 0.3) return any(again);
   let unseen = pool.filter((q) => !state.seen.includes(q.key));

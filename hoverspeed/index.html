@@ -48,6 +48,7 @@
   .row button { white-space:nowrap; }
   .stack { display:grid; gap:9px; margin-top:6px; }
   .split { border-top:1px solid rgba(255,255,255,.12); margin:14px 0 12px; }
+  #pick { display:none; }
   #menu-status { min-height:1.3em; font-size:.78rem; color:var(--gold); margin-top:10px; }
   .hint { font-size:.68rem; color:#89a; line-height:1.6; margin-top:10px; }
   .chk { display:none; align-items:center; gap:8px; font-size:.78rem; color:#cde; margin:-4px 0 12px; cursor:pointer; }
@@ -142,6 +143,12 @@
     font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
   #q-text { background:rgba(6,3,12,.9); border:1px solid rgba(25,224,208,.55); border-radius:6px; padding:.55em .8em; color:#fff; font-weight:600;
     font-size:clamp(1.02rem,1.5vw + .7rem,1.55rem); line-height:1.32; text-align:center; box-shadow:0 0 18px rgba(0,0,0,.6); }
+  #q-text.long { font-size:clamp(.9rem,.9vw + .62rem,1.2rem); text-align:left; }
+  #q-text.longer { font-size:clamp(.82rem,.7vw + .58rem,1.05rem); text-align:left; line-height:1.28; }
+  #q-why { display:none; margin-top:8px; background:rgba(6,3,12,.93); border:1px solid rgba(255,90,74,.7); border-radius:6px; padding:.2em .8em;
+    font-size:clamp(.8rem,.6vw + .58rem,1rem); line-height:1.35; font-weight:500; max-height:calc(100vh - 250px); max-height:calc(100dvh - 250px); overflow-y:auto; pointer-events:auto; touch-action:pan-y; }
+  #q-why.on { display:block; }
+  #q-why p { margin:.55em 0; } #q-why p.good { color:#b9ffc0; } #q-why p.bad { color:#ffc2b8; }
   #q-text .blank { display:inline-block; min-width:4.2em; border-bottom:3px solid var(--gold); margin:0; line-height:1; vertical-align:baseline; }
   #q-text .blank.filled { min-width:0; border-bottom-color:#4dff5a; color:#4dff5a; padding:0 .1em; }
   #q-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px auto 0; max-width:620px; }
@@ -264,11 +271,13 @@
     </div>
     <div class="stack">
       <button id="edit">Level editor</button>
+      <button id="load" class="ghost">Load questions</button>
       <button id="full" class="ghost">Full screen</button>
     </div>
     <label class="volrow">Music <input class="vol" type="range" min="0" max="100" step="5"></label>
     <div id="menu-status" role="status"></div>
     <div class="hint" id="extra"></div>
+    <input id="pick" type="file" accept=".pdf,.txt,application/pdf,text/plain">
    </div>
   </div>
 </div>
@@ -297,6 +306,7 @@
       <div class="ch d" id="ch3"><i></i><b>D</b><span></span></div>
       <div class="ch b" id="ch4"><i></i><b>E</b><span></span></div>
     </div>
+    <div id="q-why"></div>
   </div>
   <div id="stick"><div id="knob"></div></div>
   <div id="strafe" role="group" aria-label="Strafe left or right"><i></i><i></i></div>

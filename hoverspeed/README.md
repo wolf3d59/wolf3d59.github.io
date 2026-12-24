@@ -5,7 +5,8 @@ A low-poly co-op hovercraft game. Find every goal marker in the sector, dodge
 who type the same room code.
 
 Entirely client side: plain HTML + TypeScript compiled to ES modules, WebGL 1
-for rendering, no runtime dependencies. The only server involved is the
+for rendering, and nothing else at run time except pdf.js (Apache 2.0, copied into
+`dist/` by the build and fetched only when a PDF of questions is dropped in). The only server involved is the
 [lobbylink](https://github.com/danielrh/lobbylink) lobby at `pqrstuvw.xyz`,
 which matches players by room code and then gets out of the way (game data
 flows peer to peer over WebRTC).
@@ -60,6 +61,14 @@ level, and the end of the level straight back to the words.
   menu, one question per line:
   `sentence with ___ | right word = meaning | wrong | wrong | wrong | wrong`
   (the meaning and the last two wrong answers are optional).
+- **A question bank of your own:** drop a PDF export from a question bank on
+  the menu (or use "Load questions") and its vocabulary questions ("Words in
+  Context") are read from it, in the browser, with pdf.js. Nothing is uploaded;
+  they are kept in this browser's storage, so each device needs the file once.
+  While a bank is loaded it is what gets asked. Its choices keep their printed
+  order (four of them: left, right, up, down), and after a miss the bank's own
+  explanation stays up until fire is released and pressed again. The layout
+  expected is described at the top of `src/bank.ts`.
 - Co-op and the level editor go through the words too.
 
 ## Controls
@@ -166,7 +175,7 @@ Same trust-based recipe as the lobbylink example games:
 | File | What |
 |---|---|
 | `src/main.ts` | menus, HUD, room flow, frame loop |
-| `src/quiz.ts`, `src/words.ts` | the word road, and the questions asked on it |
+| `src/quiz.ts`, `src/words.ts`, `src/bank.ts` | the word road, the questions asked on it, and reading a question bank from a PDF |
 | `src/game.ts` | simulation, enemies, network messages |
 | `src/renderer.ts` | WebGL: sky, hidden-line wireframe, bloom, hit distortion |
 | `src/mesh.ts` | the hovercraft and every building shape |

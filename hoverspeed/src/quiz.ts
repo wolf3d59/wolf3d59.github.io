@@ -120,12 +120,12 @@ export class Quiz {
   hit = 0; flash = 0;
 
   // ---- the questions
-  private phase: "idle" | "ask" | "move" | "tank" | "gap" = "idle";
+  private phase: "idle" | "ask" | "move" | "tank" | "why" | "gap" = "idle";
   private q: Question | null = null;
   /** The choices as shown, A to E, and which of them is right. */
   private slots: string[] = [];
   private answer = 0;
-  private sel = -2;
+  private sel = -2; private chosen = 0;
   private ok = true;
   private asked = new Set<string>();
   private right = 0; private wrong = 0;
@@ -148,7 +148,7 @@ export class Quiz {
   /** Back to cruising with nothing asked. */
   stop() {
     this.phase = "idle"; this.idleT = 3;
-    $("quiz").classList.remove("on"); $("q-meter").classList.remove("on");
+    $("quiz").classList.remove("on"); $("q-meter").classList.remove("on"); $("q-why").classList.remove("on");
   }
 
   private verdict(): QuizResult["verdict"] | null {
@@ -167,14 +167,17 @@ export class Quiz {
     const q = (this.q = pickQuestion(this.asked));
     this.asked.add(q.key);
     const order = q.choices.map((_, i) => i);
-    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    if (!q.fixed) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     this.slots = order.map((i) => q.choices[i]);
-    this.answer = order.indexOf(0);
+    this.answer = q.fixed ? q.right ?? 0 : order.indexOf(0);
     const box = $("q-text"), [before, ...rest] = q.text.split("___");
     box.textContent = "";
+    box.className = q.text.length > 420 ? "longer" : q.text.length > 200 ? "long" : "";
     const blank = document.createElement("span");
     blank.className = "blank"; blank.id = "q-blank";
-    box.append(before, blank, rest.join("___"));
+    box.append(before);
+    if (rest.length) box.append(blank, rest.join("___")); // (a question about a word already in the text has no gap)
+    $("q-why").classList.remove("on"); $("q-choices").style.display = "";
     for (let i = 0; i < 5; i++) {
       const ch = $("ch" + i);
       ch.className = "ch " + KINDS[i];
@@ -200,8 +203,9 @@ export class Quiz {
     this.odds += ok ? Math.log(P_KNOW * n) : Math.log((1 - P_KNOW) / (1 - 1 / n));
     recordAnswer(q.key, ok);
     for (let j = 0; j < n; j++) $("ch" + j).className = "ch " + KINDS[j] + (j === this.answer ? " good" : j === i ? " bad" : " dim");
-    const blank = $("q-blank");
-    blank.textContent = q.choices[0]; blank.classList.add("filled");
+    const blank = document.getElementById("q-blank");
+    if (blank) { blank.textContent = this.slots[this.answer]; blank.classList.add("filled"); }
+    this.chosen = i;
     this.showMeter();
     if (ok) { sfx.goal(); this.flash = Math.max(this.flash, 0.12); } else sfx.dry();
     this.launch(KINDS[i]);
@@ -275,7 +279,20 @@ export class Quiz {
         this.struck = true; this.hit = 1; this.shake = 0.9; this.wob = 1; sfx.hit();
         this.sparks(EBOLT, 34);
       }
-      if (this.tankT >= 1) { this.phase = "gap"; this.wait = 0; }
+      if (this.tankT >= 1) {
+        // the reason, if the question came with one, stays up until fire is let go and pressed again
+        const why = this.q?.why, parts = why ? [why[this.answer], why[this.chosen]].filter(Boolean) : [];
+        if (parts.length) {
+          const box = $("q-why");
+          box.textContent = "";
+          parts.forEach((t, n) => { const p = document.createElement("p"); p.textContent = t; p.className = n ? "bad" : "good"; box.appendChild(p); });
+          box.scrollTop = 0; box.classList.add("on"); $("q-choices").style.display = "none";
+          this.phase = "why"; this.wait = 0.5;
+        } else { this.phase = "gap"; this.wait = 0; }
+      }
+    } else if (this.phase === "why") {
+      this.wait -= dt;
+      if (c.fire && !this.fireHeld && this.wait <= 0) { $("q-why").classList.remove("on"); this.phase = "gap"; this.wait = 0; }
     } else if (this.phase === "gap") {
       if ((this.wait -= dt) <= 0) {
         const v = this.verdict();
