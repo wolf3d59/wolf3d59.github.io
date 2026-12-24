@@ -44,11 +44,9 @@ word fills the blank either way. There is no clock, and nothing else on screen:
 no result cards and no explanations. The last answer leads straight into the
 level, and the end of the level straight back to the words.
 
-- **How many questions:** two explanations of the answers are weighed against
-  each other, "guessing" (right 1 time in 5) and "knows the words" (right 4
-  times in 5). The run ends when it is 99% sure of the second or 98% sure of the
-  first: four more right than wrong, or three more wrong than right. The
-  numbers are at the top of `src/quiz.ts`.
+- **How many questions:** twelve, and one more for every miss (so twelve right
+  answers). If the answers look like guessing, about three more wrong than
+  right, the run ends early. The numbers are at the top of `src/quiz.ts`.
 - **What you earn:** a perfect run is an even chance of a **city** level, and
   every miss halves that chance; otherwise it is a **classic** level. A run that
   looks like guessing earns one flag two seconds straight ahead with one robot.

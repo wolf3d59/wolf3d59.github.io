@@ -4,11 +4,12 @@
 // piece of road for the answer appears ahead and the craft takes it. A wrong
 // answer brings a red craft up from behind for one shot.
 //
-// How many questions: two explanations of the answers are weighed against each
-// other, "guessing" (right one time in the number of choices) and "knows the
-// words" (right P_KNOW of the time), starting at even odds. The run ends when
-// one of them is SURE (or SURE_GUESSING) enough. With five choices that is four
-// more right than wrong to pass, or three more wrong than right to be told off.
+// How many questions: a run is RUN questions and one more for every miss, which
+// comes to RUN right answers. Meanwhile two explanations of the answers are
+// weighed against each other, "guessing" (right one time in the number of
+// choices) and "knows the words" (right P_KNOW of the time), starting at even
+// odds; if guessing ever becomes SURE_GUESSING, about three more wrong than
+// right, the run ends there with the least of levels.
 
 import { Vec3, TAU, angDiff, clamp, lerp, model, rng } from "./math.js";
 import { ENEMY_RED, LIN_STRIDE, Mesh, TEALS, boltMesh, shipMesh } from "./mesh.js";
@@ -18,9 +19,8 @@ import { Controls } from "./input.js";
 import { sfx } from "./audio.js";
 import { Question, pickQuestion, recordAnswer } from "./words.js";
 
-const P_KNOW = 0.8, SURE = 0.99, SURE_GUESSING = 0.98;
-/** Neither sure after this many: let them through (with that many misses it is a classic level anyway). */
-const MAX_QUESTIONS = 24;
+const P_KNOW = 0.8, SURE_GUESSING = 0.98;
+const RUN = 12;
 
 export interface QuizResult { verdict: "pass" | "guess"; right: number; wrong: number }
 /** A perfect run is an even chance of a city level; every miss halves it. */
@@ -153,14 +153,13 @@ export class Quiz {
 
   private verdict(): QuizResult["verdict"] | null {
     const know = 1 / (1 + Math.exp(-this.odds));
-    if (know >= SURE) return "pass";
     if (1 - know >= SURE_GUESSING) return "guess";
-    return this.right + this.wrong >= MAX_QUESTIONS ? "pass" : null;
+    return this.right >= RUN ? "pass" : null;
   }
-  /** Where the needle stands between "guessing" (0) and "proven" (1). */
+  /** Where the needle stands: it climbs to 1 as the run is completed, and sinks to 0 as the answers look like guesses. */
   private meter() {
-    const lo = -Math.log(SURE_GUESSING / (1 - SURE_GUESSING)), hi = Math.log(SURE / (1 - SURE));
-    return (this.odds - lo) / (hi - lo);
+    const lo = -Math.log(SURE_GUESSING / (1 - SURE_GUESSING));
+    return 0.3 * clamp(1 - this.odds / lo, 0, 1) + 0.7 * (this.right / RUN);
   }
 
   private next() {
