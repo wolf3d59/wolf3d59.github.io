@@ -172,12 +172,16 @@ export class Quiz {
     this.answer = q.fixed ? q.right ?? 0 : order.indexOf(0);
     const box = $("q-text"), [before, ...rest] = q.text.split("___");
     box.textContent = "";
-    box.className = q.text.length > 420 ? "longer" : q.text.length > 200 ? "long" : "";
+    const size = q.text.length + this.slots.join("").length * 0.6;
+    box.className = size > 420 ? "longer" : size > 200 ? "long" : "";
     const blank = document.createElement("span");
     blank.className = "blank"; blank.id = "q-blank";
     box.append(before);
     if (rest.length) box.append(blank, rest.join("___")); // (a question about a word already in the text has no gap)
     $("q-why").classList.remove("on"); $("q-choices").style.display = "";
+    // answers that are whole sentences are listed, not laid out as a cross
+    $("q-choices").classList.toggle("list", this.slots.some((c) => c.length > 30));
+    box.scrollTop = 0;
     for (let i = 0; i < 5; i++) {
       const ch = $("ch" + i);
       ch.className = "ch " + KINDS[i];

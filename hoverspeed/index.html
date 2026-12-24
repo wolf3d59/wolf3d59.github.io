@@ -136,7 +136,11 @@
 
   /* ---------- the quiz road ---------- */
   #quiz, #q-meter { display:none; }
-  #hud.quizzing #quiz.on, #hud.quizzing #q-meter.on { display:block; }
+  #hud.quizzing #q-meter.on { display:block; }
+  /* a column no taller than the screen: when there is a lot to read, the passage is what scrolls */
+  #hud.quizzing #quiz.on { display:flex; flex-direction:column; max-height:calc(100vh - 62px); max-height:calc(100dvh - 62px); }
+  #q-text { flex:0 1 auto; min-height:3.2em; overflow-y:auto; }
+  #q-choices { flex:none; width:100%; }
   #hud.quizzing #hp, #hud.quizzing #radar, #hud.quizzing #top, #hud.quizzing #room, #hud.quizzing #labels, #hud.quizzing #toast,
   #hud.quizzing #b-top, #hud.quizzing #strafe, #hud.quizzing #jump, #hud.quizzing #hyper { display:none !important; }
   #quiz { left:50%; transform:translateX(-50%); top:calc(max(10px,env(safe-area-inset-top)) + 50px); width:min(780px,calc(100% - 20px));
@@ -145,8 +149,12 @@
     font-size:clamp(1.02rem,1.5vw + .7rem,1.55rem); line-height:1.32; text-align:center; box-shadow:0 0 18px rgba(0,0,0,.6); }
   #q-text.long { font-size:clamp(.9rem,.9vw + .62rem,1.2rem); text-align:left; }
   #q-text.longer { font-size:clamp(.82rem,.7vw + .58rem,1.05rem); text-align:left; line-height:1.28; }
+  #q-text.longer { pointer-events:auto; touch-action:pan-y; }
+  #q-choices.list { grid-template-columns:1fr; max-width:none; gap:4px; }
+  #q-choices.list .ch { grid-column:1; grid-row:auto; font-size:clamp(.78rem,.6vw + .56rem,1rem); font-weight:500; padding:.3em .6em; align-items:flex-start; }
+  #q-choices.list .ch i { margin-top:.25em; }
   #q-why { display:none; margin-top:8px; background:rgba(6,3,12,.93); border:1px solid rgba(255,90,74,.7); border-radius:6px; padding:.2em .8em;
-    font-size:clamp(.8rem,.6vw + .58rem,1rem); line-height:1.35; font-weight:500; max-height:calc(100vh - 250px); max-height:calc(100dvh - 250px); overflow-y:auto; pointer-events:auto; touch-action:pan-y; }
+    font-size:clamp(.8rem,.6vw + .58rem,1rem); line-height:1.35; font-weight:500; flex:0 1 auto; min-height:4em; overflow-y:auto; pointer-events:auto; touch-action:pan-y; }
   #q-why.on { display:block; }
   #q-why p { margin:.55em 0; } #q-why p.good { color:#b9ffc0; } #q-why p.bad { color:#ffc2b8; }
   #q-text .blank { display:inline-block; min-width:4.2em; border-bottom:3px solid var(--gold); margin:0; line-height:1; vertical-align:baseline; }
@@ -184,6 +192,10 @@
     #q-choices { grid-template-columns:repeat(5,minmax(0,1fr)); max-width:none; margin-top:5px; }
     .ch { font-size:.9rem; padding:.34em .45em; gap:.3em; }
     .ch.l, .ch.r, .ch.u, .ch.d, .ch.b { grid-column:auto; grid-row:1; }
+    #hud.quizzing #quiz.on { max-height:calc(100vh - 50px); max-height:calc(100dvh - 50px); }
+    #q-text.longer { font-size:.8rem; }
+    #q-choices.list { grid-template-columns:1fr 1fr; }
+    #q-choices.list .ch { grid-column:auto; grid-row:auto; font-size:.74rem; line-height:1.15; }
     #q-hint { display:none; }
     #q-note { margin-top:4px; }
   }

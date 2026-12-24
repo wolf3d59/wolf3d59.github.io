@@ -1,7 +1,8 @@
 // Reading a question-bank export (a PDF the player supplies) into questions.
 // Nothing leaves the browser: the file is read in place and what is kept goes
-// into this browser's storage. Only the vocabulary questions ("Words in
-// Context") are taken; the layout expected is
+// into this browser's storage. The vocabulary questions ("Words in Context")
+// are marked as such; of the rest, those that need a graph, a table or an
+// underlined passage to make sense are left out. The layout expected is
 //
 //   Question ID: ...            (then a small table naming the skill)
 //   Question                    the passage, then the question asked of it
@@ -18,17 +19,22 @@ export interface BankQuestion {
   right: number;
   /** Why each choice is right or wrong, by choice. */
   why: string[];
+  /** A vocabulary question, as against one on reading or grammar. */
+  vocab: boolean;
 }
 
 const SKILL = "Words in Context";
-const STEM = /\s*Which choice completes the text with the most logical and precise (word or phrase|word|phrase)\?\s*$/;
+/** What is asked of every passage with a gap in it, in one wording or another: no need to show it. */
+const STEM = /\s*Which choice (?:most logically )?completes the text[^?]*\?\s*$/;
+const NEEDS_PICTURE = /\b(graph|table|chart|figure|underlined)\b/i;
 
 /** Lines of text, top to bottom, through the whole document. */
 export function parseBank(lines: string[]): BankQuestion[] {
   const out: BankQuestion[] = [], seen = new Set<string>();
   let id = "", part = "", head = "", text: string[] = [], answers: string[] = [], right = -1, why: string[] = [];
   const flush = () => {
-    if (id && head.includes(SKILL) && answers.length >= 3 && answers.length <= 5 && right >= 0 && right < answers.length && !seen.has(id)) {
+    const vocab = head.includes(SKILL);
+    if (id && answers.length >= 3 && answers.length <= 5 && right >= 0 && right < answers.length && !seen.has(id)) {
       let t = text.join(" ").replace(/\s+/g, " ").replace(/_{3,}/g, "___").replace(/\s+([,.;:?!])/g, "$1").trim();
       if (t.includes("___")) t = t.replace(STEM, "");
       // the rationale, cut where each "Choice X is ..." begins
@@ -38,7 +44,7 @@ export function parseBank(lines: string[]): BankQuestion[] {
         const piece = all.slice(m.index!, i + 1 < cuts.length ? cuts[i + 1].index! : all.length).trim();
         for (const letter of (m[1] + m[2]).match(/[A-E]/g)!) { const k = letter.charCodeAt(0) - 65; if (k < by.length && !by[k]) by[k] = piece; }
       });
-      if (t.length > 20) { seen.add(id); out.push({ id, text: t.slice(0, 1200), choices: answers.map((a) => a.replace(/\s+/g, " ").trim().slice(0, 120)), right, why: by.map((w) => w.slice(0, 1400)) }); }
+      if (t.length > 20 && (vocab || !NEEDS_PICTURE.test(t))) { seen.add(id); out.push({ id, text: t.slice(0, 1500), choices: answers.map((a) => a.replace(/\s+/g, " ").trim().slice(0, 400)), right, why: by.map((w) => w.slice(0, 1400)), vocab }); }
     }
     id = ""; part = ""; head = ""; text = []; answers = []; right = -1; why = [];
   };

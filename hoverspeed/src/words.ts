@@ -186,28 +186,54 @@ const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catc
 const builtin = parseQuestions(BANK);
 let extra = parseQuestions(get(EXTRA_KEY) || "");
 
-// ---- a question bank read from the player's own file: while there is one, it is what gets asked
-const BANK_KEY = "hoverspeed.bank";
+// ---- a question bank read from the player's own file: while there is one, it is what
+// gets asked, two vocabulary questions for every one of another kind. It is too big
+// for localStorage, so it lives in IndexedDB and is read into memory at the start.
 const fromBank = (b: BankQuestion): Question => ({ key: "b" + b.id, text: b.text, choices: b.choices, gloss: "", fixed: true, right: b.right, why: b.why });
-function loadBank(): Question[] {
-  try {
-    const a = JSON.parse(get(BANK_KEY) || "[]");
-    return Array.isArray(a) ? a.filter((b) => b && typeof b.text === "string" && Array.isArray(b.choices) && Array.isArray(b.why) && b.right >= 0 && b.right < b.choices.length).map(fromBank) : [];
-  } catch { return []; }
+const usable = (b: any) => b && typeof b.id === "string" && typeof b.text === "string" && Array.isArray(b.choices) && Array.isArray(b.why) && b.right >= 0 && b.right < b.choices.length;
+let vocab: Question[] = [], other: Question[] = [], kept: BankQuestion[] = [];
+function setBank(all: BankQuestion[]) {
+  kept = all.filter(usable);
+  vocab = kept.filter((b) => b.vocab !== false).map(fromBank);
+  other = kept.filter((b) => b.vocab === false).map(fromBank);
 }
-let bank = loadBank();
-export const bankCount = () => bank.length;
-/** Keep these questions (adding to any already kept). False if the browser has no room for them. */
-export function addBank(qs: BankQuestion[]): boolean {
-  let old: BankQuestion[] = [];
-  try { old = JSON.parse(get(BANK_KEY) || "[]"); } catch { /* start again */ }
-  const have = new Set(old.map((b) => b.id)), all = [...old, ...qs.filter((b) => !have.has(b.id))];
-  try { localStorage.setItem(BANK_KEY, JSON.stringify(all)); } catch { return false; }
-  bank = loadBank();
+const VOCAB_SHARE = 2 / 3;
+
+function db(): Promise<IDBDatabase> {
+  return new Promise((ok, fail) => {
+    const r = indexedDB.open("hoverspeed", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => fail(r.error);
+  });
+}
+async function kv(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest): Promise<any> {
+  const d = await db();
+  return new Promise((ok, fail) => {
+    const t = d.transaction("kv", mode), r = f(t.objectStore("kv"));
+    t.oncomplete = () => { d.close(); ok(r.result); };
+    t.onerror = t.onabort = () => { d.close(); fail(t.error); };
+  });
+}
+/** Resolves once any bank kept from an earlier visit is in memory. */
+export const bankReady: Promise<void> = kv("readonly", (s) => s.get("bank")).then((a) => { if (Array.isArray(a)) setBank(a); }, () => {});
+try { localStorage.removeItem("hoverspeed.bank"); } catch { /* ignore */ } // where a smaller one used to be kept
+
+export const bankCount = () => ({ vocab: vocab.length, other: other.length });
+/** Keep these questions (adding to any already kept). False if the browser will not store them. */
+export async function addBank(qs: BankQuestion[]): Promise<boolean> {
+  const have = new Set(kept.map((b) => b.id)), all = [...kept, ...qs.filter((b) => !have.has(b.id))];
+  try { await kv("readwrite", (s) => s.put(all, "bank")); } catch { return false; }
+  setBank(all);
   return true;
 }
-export function clearBank() { try { localStorage.removeItem(BANK_KEY); } catch { /* ignore */ } bank = []; }
-const everything = () => (bank.length ? bank : [...builtin, ...extra]);
+export async function clearBank() { setBank([]); try { await kv("readwrite", (s) => s.delete("bank")); } catch { /* ignore */ } }
+/** What to draw the next question from. */
+function everything(): Question[] {
+  if (!vocab.length && !other.length) return [...builtin, ...extra];
+  if (!other.length || (vocab.length && Math.random() < VOCAB_SHARE)) return vocab;
+  return other;
+}
 
 export const extraCount = () => extra.length;
 /** Add questions from a dropped file; returns how many of its lines were usable. */
@@ -241,8 +267,8 @@ const any = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
 /** The next question, never one of `not` (those already asked in this run). */
 export function pickQuestion(not: Set<string>): Question {
-  const all = everything().filter((q) => !not.has(q.key));
-  const pool = all.length ? all : everything();
+  const from = everything(), all = from.filter((q) => !not.has(q.key));
+  const pool = all.length ? all : from;
   const again = pool.filter((q) => state.missed.includes(q.key));
   if (again.length && Math.random() < 0.3) return any(again);
   let unseen = pool.filter((q) => !state.seen.includes(q.key));

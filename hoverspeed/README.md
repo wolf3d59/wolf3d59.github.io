@@ -62,10 +62,12 @@ level, and the end of the level straight back to the words.
   `sentence with ___ | right word = meaning | wrong | wrong | wrong | wrong`
   (the meaning and the last two wrong answers are optional).
 - **A question bank of your own:** drop a PDF export from a question bank on
-  the menu (or use "Load questions") and its vocabulary questions ("Words in
-  Context") are read from it, in the browser, with pdf.js. Nothing is uploaded;
-  they are kept in this browser's storage, so each device needs the file once.
-  While a bank is loaded it is what gets asked. Its choices keep their printed
+  the menu (or use "Load questions") and its questions are read from it, in
+  the browser, with pdf.js. Nothing is uploaded; they are kept in this browser's
+  storage (IndexedDB), so each device needs the file once. While a bank is
+  loaded it is what gets asked: two in three are vocabulary ("Words in
+  Context"), the rest drawn at random from the other kinds (those that need a
+  graph, table or underlined passage are left out). Choices keep their printed
   order (four of them: left, right, up, down), and after a miss the bank's own
   explanation stays up until fire is released and pressed again. The layout
   expected is described at the top of `src/bank.ts`.

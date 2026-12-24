@@ -9,7 +9,7 @@ import { SECTIONS, skyAt } from "./sky.js";
 import { ENERGY, JUMP_COST, LAST_CLASSIC, ROUNDS_PER_AMMO, VEHICLES, VEHICLE_MAX, VEHICLE_POINTS, Vehicle, classicLevel, classicSky, guessLevel } from "./classic.js";
 import { Renderer } from "./renderer.js";
 import { Quiz, QuizResult, cityChance } from "./quiz.js";
-import { addBank, addExtra, bankCount, clearBank, clearExtra, extraCount } from "./words.js";
+import { addBank, addExtra, bankCount, bankReady, clearBank, clearExtra, extraCount } from "./words.js";
 import { readPdf } from "./bank.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
 import { Editor, CUSTOM_KEY } from "./editor.js";
@@ -64,12 +64,12 @@ const classicAt = () => Math.max(1, Math.min(LAST_CLASSIC, parseInt(store.get("h
 const cityAt = () => Math.max(1, parseInt(store.get("hoverspeed.city") || "1", 10) || 1);
 function refreshMenu() {
   $("progress").textContent = `NEXT · CLASSIC ${classicAt()} · CITY ${cityAt()}`;
-  const box = $("extra"), n = bankCount() || extraCount();
-  box.textContent = bankCount() ? `${n} questions loaded` : n ? `+${n} of your own` : "";
+  const box = $("extra"), bank = bankCount(), n = bank.vocab + bank.other || extraCount();
+  box.textContent = bank.vocab + bank.other ? `${bank.vocab} vocabulary + ${bank.other} other questions loaded` : n ? `+${n} of your own` : "";
   if (n) {
     const b = document.createElement("button");
     b.className = "ghost"; b.textContent = "Remove";
-    b.onclick = () => { if (bankCount()) clearBank(); else clearExtra(); refreshMenu(); };
+    b.onclick = () => { if (bank.vocab + bank.other) void clearBank().then(refreshMenu); else { clearExtra(); refreshMenu(); } };
     box.appendChild(b);
   }
 }
@@ -425,7 +425,7 @@ async function takeFiles(files: File[]) {
       if (/\.pdf$/i.test(f.name) || f.type === "application/pdf") {
         status("Reading " + f.name + "…");
         const found = await readPdf(f, (done, of) => status(`Reading page ${done} of ${of}…`));
-        status(!found.length ? "No vocabulary questions found in that file." : addBank(found) ? `${found.length} questions read.` : "This browser has no room to keep them.");
+        status(!found.length ? "No questions found in that file." : (await addBank(found)) ? `${found.length} questions read.` : "This browser would not store them.");
       } else if (f.size < 2e6) status(`${addExtra(await f.text())} questions added.`);
     }
   } catch (e) { status("Could not read that file: " + (e as Error).message); }
@@ -517,6 +517,7 @@ function frame(now: number) {
   renderer.render({ gloss: retro && !wire && !(topDown && mode === "game") ? 0.38 : 0, wire, hit, flash, time: clock, tint: [1, 0.12, 0.08], sky: retro ? classicSky(retro) : skyAt(phase) });
 }
 requestAnimationFrame(frame);
+void bankReady.then(() => { if (mode === "menu") refreshMenu(); });
 
 // debugging / automated test hooks
 (window as any).hoverspeed = { get game() { return game; }, quiz, get editor() { return editor; }, get net() { return net; }, renderer, setWire, setTop, sfx, get music() { return music; } };
