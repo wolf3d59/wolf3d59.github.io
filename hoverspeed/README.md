@@ -50,6 +50,9 @@ level, and the end of the level straight back to the words.
 - **What you earn:** a perfect run is an even chance of a **city** level, and
   every miss halves that chance; otherwise it is a **classic** level. A run that
   looks like guessing earns one flag two seconds straight ahead with one robot.
+- **Misses cost health.** One miss and the level starts one hit down (a shield
+  in the arenas, 15 hull in the city); two or three misses, two hits down; four
+  or more, three. Supply tiles and recharges can win it back.
 - **One life.** Clear the level and that kind moves on (classic counts up; the
   city grows from a few blocks and two goals to the full sector). Get destroyed
   and the same level is waiting next time. Either way it is back to the words.

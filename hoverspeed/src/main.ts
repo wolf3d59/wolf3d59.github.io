@@ -118,6 +118,10 @@ let intent: { coop: boolean; custom: Level | null } = { coop: false, custom: nul
 /** The level the last run at the questions earned. Only passing it moves the counters on. */
 let earned: { kind: "city" | "classic" | "guess" | "custom"; n: number; level: Level } | null = null;
 let launching = false;
+/** Misses on the road are hits taken before the level starts: one miss is one, two or three are two, more are three. */
+let dents = 0;
+/** What one hit costs in a city level (an enemy shot is 14 hull); in the arenas it is one shield. */
+const DENT_HULL = 15;
 
 /** The only way into a level. */
 function startQuiz(coop: boolean, custom: Level | null = null) {
@@ -135,6 +139,7 @@ function startQuiz(coop: boolean, custom: Level | null = null) {
 
 /** The run is over: straight into whatever it earned, with nothing said about it. */
 quiz.onDone = (res: QuizResult) => {
+  dents = res.wrong === 0 ? 0 : res.wrong === 1 ? 1 : res.wrong < 4 ? 2 : 3;
   if (res.verdict === "guess") earned = { kind: "guess", n: 0, level: guessLevel() };
   else if (intent.custom) earned = { kind: "custom", n: 0, level: intent.custom };
   else if (Math.random() < cityChance(res.wrong)) earned = { kind: "city", n: cityAt(), level: cityLevel(cityAt()) };
@@ -155,6 +160,7 @@ function startGame(level: Level, gen: number, elapsed = 0, mask = 0, pads = "", 
   }
   game = new Game(level, net, pilot(), gen, loadout, earned?.kind === "guess" ? VEHICLES[0] : vehicle());
   game.oneLife = true;
+  game.me.hp = level.classic ? Math.max(0, game.me.hp - dents) : Math.max(DENT_HULL, game.me.hp - dents * DENT_HULL);
   game.elapsed = elapsed;
   game.sky0 = sky;
   game.collected = game.collected.map((_, i) => !!(mask & (1 << i)));
