@@ -4,6 +4,10 @@
 // and the order its sections bring them in. It plays once through (a couple of
 // minutes) and then another is written, so nothing comes round twice.
 //
+// The start of a visit is the exception: the first stretch of road and the first
+// level each get the hand-written score the game had before this machine could
+// compose (VETTED below), and only then do the made-up ones take over.
+//
 // There are two kinds. On the word road the scores are calm: slow, mostly pads,
 // soft bass, plucked arpeggios and a bell melody, sometimes a quiet half-time
 // beat. In the levels they are techno: four on the floor or broken beats, acid
@@ -50,7 +54,21 @@ const BASSES = [
 ];
 const STABS = [[3, 6, 11, 14], [0, 3, 6], [2, 10], [0, 6, 12], [4, 7, 12, 15], [3, 11]];
 
+// ---- the hand-written scores: a drifting one for the road (twice through), one for
+// the city, and a tighter, more menacing one for the arenas
+const VETTED = {
+  road: { bpm: 122, roots: [0, -4, 3, -2], form: ["pa", "pab", "pabh", "pah", "pa", "pab", "pabh", "pah"] },
+  city: { bpm: 138, roots: [0, 0, -4, -2], form: ["khb", "khba", "khcbx", "khcbax", "pa", "khcbaxp", "khbx", "khcba"] },
+  classic: { bpm: 124, roots: [0, 1, 0, -2], form: ["kb", "kbp", "khbx", "khbax", "pb", "khcbxp"] },
+};
+const V_THIRD: Record<number, number> = { 0: 3, 3: 4, 1: 4, "-4": 4, "-2": 4 };
+const V_BASS = [-1, 0, 0, 12, -1, 0, 0, 7, -1, 0, 0, 12, -1, 0, 10, 12];
+const V_ACID = [[0, 0, 12, 0, 3, 0, 10, 12, 0, 0, 15, 0, 7, 0, 10, 3], [0, 12, 0, 1, 0, 0, 7, 12, 0, 12, 0, 3, 0, 10, 0, 1]];
+const V_ARP = [0, 3, 1, 2, 4, 1, 3, 2, 0, 4, 1, 3, 2, 4, 3, 1];
+
 interface Score {
+  /** One of the hand-written ones, played by its own rules. */
+  vetted?: keyof typeof VETTED;
   style: Style; bpm: number; key: number; scale: number[]; prog: number[]; form: string[];
   /** by 16th: semitones above the chord root, or -1 for a rest */
   bass: number[]; acid: number[]; accent: boolean[];
@@ -97,6 +115,7 @@ export class Music {
   private noise: AudioBuffer;
   private step = 0; private next = 0; private heat = 0;
   private score: Score; private scene: Mood["scene"] = "menu";
+  private vettedDone = { calm: false, techno: false };
 
   constructor(private ctx: BaseAudioContext, dest: AudioNode, volume: number, private seed = Math.floor(Math.random() * 2 ** 31)) {
     const c = ctx;
@@ -122,7 +141,12 @@ export class Music {
   private write(scene: Mood["scene"], t: number): Score {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0;
     const s = compose(styleOf(scene), scene === "classic", this.seed);
-    this.delay.delayTime.setTargetAtTime((60 / s.bpm) * 0.75, t, 0.05);
+    if (!this.vettedDone[s.style]) {
+      this.vettedDone[s.style] = true;
+      s.vetted = s.style === "calm" ? "road" : scene === "classic" ? "classic" : "city";
+      s.bpm = VETTED[s.vetted].bpm; s.form = VETTED[s.vetted].form; s.swing = 0;
+    }
+    this.delay.delayTime.setTargetAtTime((60 / (s.vetted ? VETTED.city.bpm : s.bpm)) * 0.75, t, 0.05);
     this.scene = scene; this.step = 0;
     return s;
   }
@@ -137,7 +161,8 @@ export class Music {
       if (beatStart && styleOf(this.mood.scene) !== sc.style) this.score = this.write(this.mood.scene, this.next);
       else if (this.step >= sc.form.length * 8 * 16) this.score = this.write(this.mood.scene, this.next);
       const s = this.score, six = 60 / s.bpm / 4;
-      this.play(this.step, this.next + (this.step % 2 ? s.swing * six : 0));
+      if (s.vetted) this.playVetted(s.vetted, this.step, this.next);
+      else this.play(this.step, this.next + (this.step % 2 ? s.swing * six : 0));
       this.next += six;
       this.step++;
     }
@@ -199,6 +224,35 @@ export class Music {
     if (has("p") && in16 === 0 && bar % 2 === 0) for (const d of [0, 4, 7, 9, 11]) this.pad(t, beat * 8, hz(tone(d) + 24), 0.055, 350);
   }
 
+  /** The hand-written scores, note for note as they were. */
+  private playVetted(which: keyof typeof VETTED, s: number, t: number) {
+    const { won, muffled } = this.mood, v = VETTED[which], classic = which === "classic", road = which === "road";
+    const beat = 60 / v.bpm, in16 = s % 16, bar = Math.floor(s / 16);
+    this.heat += (this.mood.heat - this.heat) * 0.06;
+    const heat = this.heat;
+    let on = v.form[Math.floor(bar / 8) % v.form.length];
+    if (heat > 0.55 && !road) on += "khcb" + (heat > 0.75 ? "x" : "");
+    if (won) on = "pa";
+    const has = (c: string) => on.includes(c);
+    const root = v.roots[Math.floor(bar / 2) % 4], third = V_THIRD[root];
+    if (in16 % 4 === 0) this.lp.frequency.setTargetAtTime(muffled ? 420 : 16000, t, 0.12);
+    const lastBar = bar % 8 === 7, slow = 0.5 - 0.5 * Math.cos((s / (16 * 16)) * Math.PI * 2);
+    if (has("k") && in16 % 4 === 0 && !(lastBar && in16 === 12)) this.kick(t, classic ? 0.58 : 0.66, 0.28);
+    if (has("h")) { if (in16 % 4 === 2) this.hiss(t, 0.09, 7500, 0.16); else if (in16 % 2 === 1 || heat > 0.5) this.hiss(t, 0.025, 9500, 0.06); }
+    if (has("c") && in16 % 8 === 4) this.hiss(t, 0.16, 1800, 0.2, "bandpass");
+    if (lastBar && !won && !road && in16 >= 8) this.hiss(t, 0.05, 1200 + in16 * 260, 0.03 + (in16 - 8) * 0.014, "bandpass");
+    if (has("b") && V_BASS[in16] >= 0) this.voice(t, beat * 0.22, hz(root + V_BASS[in16]), "sawtooth", 0.4, 210 + 500 * slow + 900 * heat, 5, 0);
+    if (has("a")) {
+      const chord = [0, third, 7, 12, 12 + third], n = chord[V_ARP[(s + bar * 3) % 16]];
+      if (!classic || in16 % 3 !== 1) this.voice(t, beat * 0.2, hz(root + n + 36), "square", won ? 0.15 : 0.115, 900 + 2600 * slow + 1500 * heat, 2, 0.8);
+    }
+    if (has("x")) {
+      const n = V_ACID[Math.floor(bar / 4) % 2][in16];
+      if ((in16 * 7 + bar) % 5 !== 0) this.voice(t, beat * 0.21, hz(root + n + 12), "sawtooth", 0.19, 350 + 1700 * (1 - slow) + 1800 * heat, 13, 0.35);
+    }
+    if (has("p") && in16 === 0 && bar % 2 === 0) for (const n of [0, 7, 12 + third, 19, 22]) this.pad(t, beat * 8, hz(root + n + 24), 0.055, 350, 1500, 400);
+  }
+
   private kick(t: number, vol: number, duck: number) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.frequency.setValueAtTime(165, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.07); o.frequency.exponentialRampToValueAtTime(38, t + 0.3);
@@ -243,9 +297,9 @@ export class Music {
       o.connect(a); a.connect(g); o.start(t); o.stop(t + d + 0.02);
     }
   }
-  private pad(t: number, dur: number, freq: number, vol: number, cut: number) {
+  private pad(t: number, dur: number, freq: number, vol: number, cut: number, peak = cut * 4, end = cut * 1.15) {
     const c = this.ctx, f = c.createBiquadFilter(), g = c.createGain();
-    f.type = "lowpass"; f.Q.value = 1; f.frequency.setValueAtTime(cut, t); f.frequency.linearRampToValueAtTime(cut * 4, t + dur * 0.6); f.frequency.linearRampToValueAtTime(cut * 1.15, t + dur);
+    f.type = "lowpass"; f.Q.value = 1; f.frequency.setValueAtTime(cut, t); f.frequency.linearRampToValueAtTime(peak, t + dur * 0.6); f.frequency.linearRampToValueAtTime(end, t + dur);
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + dur * 0.25); g.gain.setValueAtTime(vol, t + dur * 0.8); g.gain.linearRampToValueAtTime(0.0001, t + dur * 1.05);
     f.connect(g); g.connect(this.pump);
     for (const cents of [-9, 8]) { const o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = freq; o.detune.value = cents; o.connect(f); o.start(t); o.stop(t + dur * 1.06); }

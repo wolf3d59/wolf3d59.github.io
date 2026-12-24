@@ -95,7 +95,8 @@ the controller.
 No audio files: `src/music.ts` writes a new score from a random seed every
 couple of minutes (key, mode, tempo, chords, bass line, arpeggio, melody, drum
 pattern, voices and the order the sections bring them in), so nothing comes
-round twice. On the word road, driven by night, the scores are calm: pads, soft
+round twice (except that the first stretch of road and the first level of a
+visit play the hand-written scores the game used to have). On the word road, driven by night, the scores are calm: pads, soft
 bass, plucked arpeggios, a bell melody, sometimes a quiet half-time beat. In the
 levels they are techno: four on the floor or broken beats, acid lines, stabs and
 leads, pushed harder as goals are found and enemies close in.
