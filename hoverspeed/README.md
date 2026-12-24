@@ -39,7 +39,9 @@ craft. Hold a direction and press fire to answer: **A** left turn-off, **B**
 right turn-off, **C** up-ramp, **D** down-ramp, **E** (no direction) boost
 straight on. The piece of road for the answer appears ahead and the craft takes
 it. A wrong answer brings a red craft up from behind for one shot, and the right
-word and its meaning are shown either way. There is no clock.
+word fills the blank either way. There is no clock, and nothing else on screen:
+no result cards and no explanations. The last answer leads straight into the
+level, and the end of the level straight back to the words.
 
 - **How many questions:** two explanations of the answers are weighed against
   each other, "guessing" (right 1 time in 5) and "knows the words" (right 4
