@@ -75,7 +75,7 @@ level, and the end of the level straight back to the words.
 
 | | Keyboard | Touch |
 |---|---|---|
-| Word road | hold an arrow (or none) + Space | hold the stick (or let go) + FIRE |
+| Word road | hold an arrow (or none) + Space, or click an answer | tap an answer, or hold the stick (or let go) + FIRE |
 | Thrust / turn | W S A D or arrows | left thumb stick |
 | Strafe | Q / E | arrow rocker above FIRE |
 | Fire | Space | FIRE button |

@@ -202,6 +202,11 @@ export class Quiz {
     return i < this.slots.length ? i : -1;
   }
 
+  /** An answer tapped on the screen: the same as pointing at it and firing. */
+  choose(i: number) { if (this.phase === "ask" && this.wait <= 0 && i >= 0 && i < this.slots.length) this.commit(i); }
+  /** The explanation tapped: on with the next question. */
+  dismiss() { if (this.phase === "why" && this.wait <= 0) { $("q-why").classList.remove("on"); this.phase = "gap"; this.wait = 0; } }
+
   private commit(i: number) {
     const q = this.q!, ok = (this.ok = i === this.answer), n = this.slots.length;
     if (ok) this.right++; else this.wrong++;

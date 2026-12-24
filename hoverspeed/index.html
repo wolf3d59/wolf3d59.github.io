@@ -162,6 +162,7 @@
   #q-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:8px auto 0; max-width:620px; }
   .ch { display:flex; align-items:center; gap:.45em; min-width:0; padding:.42em .6em; background:rgba(6,3,12,.9); border:1.5px solid rgba(25,224,208,.6); border-radius:6px;
     color:#e8f6ff; font-weight:600; font-size:clamp(.92rem,1vw + .66rem,1.3rem); line-height:1.15; transition:transform .08s, background .08s, opacity .15s; }
+  .ch { pointer-events:auto; cursor:pointer; touch-action:manipulation; }
   .ch b { color:var(--teal); font-weight:800; }
   .ch span { min-width:0; overflow-wrap:anywhere; }
   .ch, #q-text { text-shadow:0 0 4px #000,0 1px 2px #000; }

@@ -400,6 +400,9 @@ function setPause(p: boolean) {
 }
 
 $("solo").onclick = () => startQuiz(false);
+// an answer can simply be tapped (or clicked), and so can the explanation after a miss, to move on
+for (let i = 0; i < 5; i++) $("ch" + i).addEventListener("pointerdown", (e) => { e.preventDefault(); if (mode === "quiz" && !paused) quiz.choose(i); });
+$("q-why").addEventListener("click", () => { if (mode === "quiz" && !paused) quiz.dismiss(); });
 $("coop").onclick = () => startQuiz(true);
 $("edit").onclick = () => { unlockAudio(); openEditor(); };
 codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
