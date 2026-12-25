@@ -80,7 +80,9 @@ level, and the end of the level straight back to the words.
   a new flag costs 10, removing an enemy costs 10, and so does generating or
   importing a whole level. A level can never have fewer enemies than the
   misses in the last run: the editor will not remove them, and any that are
-  missing are added when the level is played.
+  missing are added when the level is played. A level may have at most 15
+  flags after a clean run and one fewer for each miss: the editor will not add
+  more, and extra ones are left out when the level is played.
 
 ## Controls
 

@@ -29,6 +29,14 @@ export const edits = () => num(EDITS_KEY);
 export const addEdits = (n: number) => put(EDITS_KEY, Math.min(9999, edits() + n));
 export const minEnemies = () => Math.min(40, num(MISSES_KEY));
 export const setMisses = (n: number) => put(MISSES_KEY, n);
+/** The most flags a level may have: fifteen after a clean run, one fewer for each miss. */
+export const flagLimit = (misses: number) => Math.max(1, 15 - misses);
+export const maxFlags = () => flagLimit(num(MISSES_KEY));
+/** Hold a level to what a run with this many misses allows: enough enemies, and no more flags than the limit. */
+export function fitToRun(l: Level, misses: number): Level {
+  l.goals = l.goals.slice(0, flagLimit(misses));
+  return ensureEnemies(l, misses);
+}
 /** The editor stays shut until one whole run of the road has been driven. */
 export const ranOnce = () => num("hoverspeed.ran") > 0;
 export const setRan = () => put("hoverspeed.ran", 1);
@@ -210,9 +218,9 @@ export class Editor {
     x = Math.round(Math.max(-lim, Math.min(lim, x))); z = Math.round(Math.max(-lim, Math.min(lim, z)));
     const t = this.tool;
     const obst = (OBSTACLE_KINDS as readonly string[]).includes(t);
-    if ((t === "goal" && l.goals.length >= 30) || (t === "enemy" && l.enemies.length >= 40) || (obst && l.obstacles.length >= 1500)) return;
+    if ((t === "goal" && l.goals.length >= maxFlags()) || (t === "enemy" && l.enemies.length >= 40) || (obst && l.obstacles.length >= 1500)) return;
     if (!this.spend(t === "goal" ? BIG_EDIT : t === "enemy" ? 0 : 1)) return;
-    if (t === "goal") { if (l.goals.length < 30) { l.goals.push({ x, z }); this.sel = { t: "g", i: l.goals.length - 1 }; } }
+    if (t === "goal") { if (l.goals.length < maxFlags()) { l.goals.push({ x, z }); this.sel = { t: "g", i: l.goals.length - 1 }; } }
     else if (t === "pad") { l.pads.push({ x, z }); this.sel = { t: "p", i: l.pads.length - 1 }; }
     else if (t === "enemy") { if (l.enemies.length < 40) { l.enemies.push({ x, z }); this.sel = { t: "e", i: l.enemies.length - 1 }; } }
     else if (t === "spawn") { l.spawn = { x, z }; this.sel = { t: "s", i: 0 }; }
@@ -292,7 +300,7 @@ export class Editor {
       this.dirty = false;
     }
     this.broke = Math.max(0, this.broke - dt);
-    const count = `${l.obstacles.length} obstacles · ${l.goals.length} goals · ${l.pads.length} pads · ${l.enemies.length} enemies${minEnemies() ? ` (min ${minEnemies()})` : ""} · ${edits()} credits`;
+    const count = `${l.obstacles.length} obstacles · ${l.goals.length} goals (max ${maxFlags()}) · ${l.pads.length} pads · ${l.enemies.length} enemies${minEnemies() ? ` (min ${minEnemies()})` : ""} · ${edits()} credits`;
     if ($("ed-count").textContent !== count) $("ed-count").textContent = count;
     $("ed-count").classList.toggle("broke", this.broke > 0);
     r.begin();

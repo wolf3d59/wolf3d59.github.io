@@ -13,7 +13,7 @@ import { Quiz, QuizResult, cityChance } from "./quiz.js";
 import { addBank, addExtra, bankCount, bankReady, clearBank, clearExtra, extraCount } from "./words.js";
 import { readPdf } from "./bank.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
-import { Editor, CUSTOM_KEY, EDITS_PER_RIGHT, addEdits, edits, setMisses, ensureEnemies, ranOnce, setRan } from "./editor.js";
+import { Editor, CUSTOM_KEY, EDITS_PER_RIGHT, addEdits, edits, setMisses, fitToRun, ranOnce, setRan } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
 import { holdButton, initInput, pollPad, readControls, releaseInput } from "./input.js";
 import { hushAudio, music, muted, setMusicVolume, setMuted, sfx, unlockAudio } from "./audio.js";
@@ -144,7 +144,7 @@ quiz.onDone = (res: QuizResult) => {
   setMisses(res.wrong);
   if (res.verdict !== "guess") { addEdits(res.right * EDITS_PER_RIGHT); setRan(); }
   if (res.verdict === "guess") earned = { kind: "guess", n: 0, level: guessLevel() };
-  else if (intent.custom) earned = { kind: "custom", n: 0, level: ensureEnemies(intent.custom, res.wrong) };
+  else if (intent.custom) earned = { kind: "custom", n: 0, level: fitToRun(intent.custom, res.wrong) };
   else if (Math.random() < cityChance(res.wrong)) earned = { kind: "city", n: cityAt(), level: cityLevel(cityAt()) };
   else earned = { kind: "classic", n: classicAt(), level: classicLevel(classicAt()) };
   sfx.warp();
