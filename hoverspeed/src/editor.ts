@@ -14,6 +14,34 @@ const $ = (id: string) => document.getElementById(id)!;
 
 export const CUSTOM_KEY = "hoverspeed.custom";
 
+// Credits are earned on the word road, one for each right answer, and spent
+// here. Adding enemies and deleting buildings, walls, health and flags is free;
+// most other changes cost one; a new flag or removing an enemy costs ten. The
+// last run's misses set the fewest enemies a level may have.
+const EDITS_KEY = "hoverspeed.edits", MISSES_KEY = "hoverspeed.misses";
+/** Credits earned by each right answer of a run that was not guesswork. */
+export const EDITS_PER_RIGHT = 1;
+/** What a new flag, removing an enemy, or generating or importing a whole level costs. */
+const BIG_EDIT = 10;
+const num = (k: string) => { try { return Math.max(0, parseInt(localStorage.getItem(k) || "0", 10) || 0); } catch { return 0; } };
+const put = (k: string, n: number) => { try { localStorage.setItem(k, String(n)); } catch { /* storage disabled */ } };
+export const edits = () => num(EDITS_KEY);
+export const addEdits = (n: number) => put(EDITS_KEY, Math.min(9999, edits() + n));
+export const minEnemies = () => Math.min(40, num(MISSES_KEY));
+export const setMisses = (n: number) => put(MISSES_KEY, n);
+/** The editor stays shut until one whole run of the road has been driven. */
+export const ranOnce = () => num("hoverspeed.ran") > 0;
+export const setRan = () => put("hoverspeed.ran", 1);
+/** Add enemies, away from the start, until the level has at least `n`. */
+export function ensureEnemies(l: Level, n: number): Level {
+  const lim = l.half - 10;
+  for (let tries = 0; l.enemies.length < Math.min(40, n) && tries < 4000; tries++) {
+    const x = Math.round((Math.random() * 2 - 1) * lim), z = Math.round((Math.random() * 2 - 1) * lim);
+    if (Math.hypot(x - l.spawn.x, z - l.spawn.z) > Math.min(60, lim * 0.6)) l.enemies.push({ x, z });
+  }
+  return l;
+}
+
 export class Editor {
   level: Level;
   private world!: World;
@@ -27,9 +55,11 @@ export class Editor {
   private dragging = false;
   private pinch = 0;
   private t = 0;
+  private paid = false;
+  private broke = 0;
 
   constructor(private r: Renderer, level: Level, private onPlay: (l: Level) => void, private onExit: () => void) {
-    this.level = JSON.parse(JSON.stringify(level));
+    this.level = ensureEnemies(JSON.parse(JSON.stringify(level)), minEnemies());
     this.cz = 0;
     this.buildUi();
     const c = r.canvas;
@@ -66,11 +96,12 @@ export class Editor {
     this.setTool("select");
     ($("ed-seed") as HTMLInputElement).value = String(this.level.seed || 1);
     $("ed-gen").onclick = () => {
-      this.level = generateLevel(parseInt(($("ed-seed") as HTMLInputElement).value, 10) || 1);
+      if (!this.spend(BIG_EDIT)) return;
+      this.level = ensureEnemies(generateLevel(parseInt(($("ed-seed") as HTMLInputElement).value, 10) || 1), minEnemies());
       this.sel = null; this.dirty = true; this.cx = this.cz = 0;
     };
     $("ed-clear").onclick = () => {
-      this.level.obstacles = []; this.level.pads = []; this.level.enemies = [];
+      this.level.obstacles = []; this.level.pads = [];
       this.level.goals = this.level.goals.slice(0, 1);
       this.level.name = "Custom";
       this.sel = null; this.dirty = true;
@@ -90,7 +121,9 @@ export class Editor {
     };
     $("ed-io-load").onclick = () => {
       try {
-        this.level = validateLevel(JSON.parse(($("ed-json") as HTMLTextAreaElement).value));
+        const l = validateLevel(JSON.parse(($("ed-json") as HTMLTextAreaElement).value));
+        if (!this.spend(BIG_EDIT)) return;
+        this.level = ensureEnemies(l, minEnemies());
         this.sel = null; this.dirty = true;
         $("ed-dialog").classList.remove("show");
         this.status("Level loaded");
@@ -98,13 +131,20 @@ export class Editor {
     };
     const act = (id: string, f: () => void) => { $(id).onclick = () => { f(); this.dirty = true; }; };
     const so = () => (this.sel?.t === "o" ? this.level.obstacles[this.sel.i] : null);
-    act("ed-rl", () => { const o = so(); if (o) o.r = (o.r + TAU - 0.2618) % TAU; });
-    act("ed-rr", () => { const o = so(); if (o) o.r = (o.r + 0.2618) % TAU; });
-    act("ed-sm", () => { const o = so(); if (o) o.s = Math.max(0.4, +(o.s - 0.1).toFixed(2)); });
-    act("ed-sp", () => { const o = so(); if (o) o.s = Math.min(3, +(o.s + 0.1).toFixed(2)); });
-    act("ed-rnd", () => { const o = so(); if (o) o.v = Math.floor(Math.random() * 1e6); });
+    act("ed-rl", () => { const o = so(); if (o && this.spend()) o.r = (o.r + TAU - 0.2618) % TAU; });
+    act("ed-rr", () => { const o = so(); if (o && this.spend()) o.r = (o.r + 0.2618) % TAU; });
+    act("ed-sm", () => { const o = so(); if (o && this.spend()) o.s = Math.max(0.4, +(o.s - 0.1).toFixed(2)); });
+    act("ed-sp", () => { const o = so(); if (o && this.spend()) o.s = Math.min(3, +(o.s + 0.1).toFixed(2)); });
+    act("ed-rnd", () => { const o = so(); if (o && this.spend()) o.v = Math.floor(Math.random() * 1e6); });
     act("ed-del", () => { if (this.sel) this.remove(this.sel); });
     this.showSel();
+  }
+
+  /** Pay for a change; false, and nothing happens, when there is not enough left. */
+  private spend(n = 1): boolean {
+    if (edits() < n) { this.broke = 0.6; return false; }
+    put(EDITS_KEY, edits() - n);
+    return true;
   }
 
   private save() {
@@ -154,8 +194,12 @@ export class Editor {
 
   private remove(s: Sel) {
     const l = this.level;
+    if (s.t === "s") return;
+    if (s.t === "g" && l.goals.length <= 1) { this.status("A level needs at least one goal"); return; }
+    if (s.t === "e" && l.enemies.length <= minEnemies()) { this.broke = 0.6; return; }
+    if (s.t === "e" && !this.spend(BIG_EDIT)) return;
     if (s.t === "o") l.obstacles.splice(s.i, 1);
-    else if (s.t === "g") { if (l.goals.length > 1) l.goals.splice(s.i, 1); else this.status("A level needs at least one goal"); }
+    else if (s.t === "g") l.goals.splice(s.i, 1);
     else if (s.t === "p") l.pads.splice(s.i, 1);
     else if (s.t === "e") l.enemies.splice(s.i, 1);
     this.sel = null; this.dirty = true; this.showSel();
@@ -165,6 +209,9 @@ export class Editor {
     const l = this.level, lim = l.half - 4;
     x = Math.round(Math.max(-lim, Math.min(lim, x))); z = Math.round(Math.max(-lim, Math.min(lim, z)));
     const t = this.tool;
+    const obst = (OBSTACLE_KINDS as readonly string[]).includes(t);
+    if ((t === "goal" && l.goals.length >= 30) || (t === "enemy" && l.enemies.length >= 40) || (obst && l.obstacles.length >= 1500)) return;
+    if (!this.spend(t === "goal" ? BIG_EDIT : t === "enemy" ? 0 : 1)) return;
     if (t === "goal") { if (l.goals.length < 30) { l.goals.push({ x, z }); this.sel = { t: "g", i: l.goals.length - 1 }; } }
     else if (t === "pad") { l.pads.push({ x, z }); this.sel = { t: "p", i: l.pads.length - 1 }; }
     else if (t === "enemy") { if (l.enemies.length < 40) { l.enemies.push({ x, z }); this.sel = { t: "e", i: l.enemies.length - 1 }; } }
@@ -182,7 +229,7 @@ export class Editor {
     this.r.canvas.setPointerCapture(e.pointerId);
     this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.ptrs.size === 1) {
-      this.downAt = { x: e.clientX, y: e.clientY }; this.moved = false; this.dragging = false;
+      this.downAt = { x: e.clientX, y: e.clientY }; this.moved = false; this.dragging = false; this.paid = false;
       if (this.tool === "select") {
         const g = this.ground(e.clientX, e.clientY);
         this.sel = this.pick(g.x, g.z);
@@ -211,6 +258,8 @@ export class Editor {
       this.cx += dx * k * 0.5; this.cz += dy * k * 0.5;
     } else if (this.dragging && this.sel) {
       if (!this.moved) return;
+      if (!this.paid && !this.spend()) { this.dragging = false; return; }
+      this.paid = true;
       const g = this.ground(e.clientX, e.clientY), lim = this.level.half - 4, q = this.pos(this.sel);
       q.x = Math.round(Math.max(-lim, Math.min(lim, g.x)) * 2) / 2; q.z = Math.round(Math.max(-lim, Math.min(lim, g.z)) * 2) / 2;
       this.dirty = true;
@@ -241,8 +290,11 @@ export class Editor {
       this.world = buildWorld(l);
       r.setStatic(buildStatic(this.world));
       this.dirty = false;
-      $("ed-count").textContent = `${l.obstacles.length} obstacles · ${l.goals.length} goals · ${l.pads.length} pads · ${l.enemies.length} enemies`;
     }
+    this.broke = Math.max(0, this.broke - dt);
+    const count = `${l.obstacles.length} obstacles · ${l.goals.length} goals · ${l.pads.length} pads · ${l.enemies.length} enemies${minEnemies() ? ` (min ${minEnemies()})` : ""} · ${edits()} credits`;
+    if ($("ed-count").textContent !== count) $("ed-count").textContent = count;
+    $("ed-count").classList.toggle("broke", this.broke > 0);
     r.begin();
     r.setCamera({ eye: [this.cx, this.H, this.cz], target: [this.cx, 0, this.cz], up: [0, 0, 1], fov: FOV, fogScale: 0 });
     drawFloaters(r, this.world, this.t);

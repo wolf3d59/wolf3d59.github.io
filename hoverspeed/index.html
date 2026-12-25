@@ -69,6 +69,7 @@
   #loadout { display:grid; gap:5px; margin-bottom:14px; }
   #loadout .lr { display:grid; grid-template-columns:4.2em 2.2em 1fr 2.2em 7.5em; gap:6px; align-items:center; font-size:.72rem; letter-spacing:.1em; }
   #loadout button { padding:.25em 0; font-size:.9rem; letter-spacing:0; }
+  #edit:disabled { opacity:.3; filter:grayscale(1); cursor:default; box-shadow:none; }
   #loadout button:disabled { opacity:.25; cursor:default; box-shadow:none; }
   #loadout .pips { display:flex; gap:4px; }
   #loadout .pips i { flex:1; height:9px; border:1px solid var(--teal); opacity:.45; }
@@ -217,6 +218,7 @@
   #ed-top button, #ed-sel button { padding:.5em .7em; font-size:.7rem; }
   #ed-seed { width:84px; padding:.45em .5em; }
   #ed-status { font-size:.7rem; color:var(--gold); }
+  #ed-count.broke { color:#ff5a4a; }
   #ed-count { position:absolute; left:8px; bottom:64px; font-size:.62rem; color:#9ab; letter-spacing:.08em; pointer-events:none; text-shadow:0 0 4px #000; }
   #ed-palette { position:absolute; left:0; right:0; bottom:0; display:flex; gap:6px; padding:8px 8px max(8px,env(safe-area-inset-bottom)); background:var(--panel); overflow-x:auto; }
   #ed-palette button { padding:.6em .7em; font-size:.68rem; white-space:nowrap; flex:none; border-color:rgba(25,224,208,.4); }

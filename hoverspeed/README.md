@@ -73,6 +73,14 @@ level, and the end of the level straight back to the words.
   explanation stays up until fire is released and pressed again. The layout
   expected is described at the top of `src/bank.ts`.
 - Co-op and the level editor go through the words too.
+- **The editor is earned.** Each right answer in a run that was not guesswork
+  is one credit. The editor button is grey until a whole run has been driven
+  and whenever there are no credits. Adding enemies is free, and so is deleting
+  buildings, walls, health and flags; adding or moving anything else costs 1;
+  a new flag costs 10, removing an enemy costs 10, and so does generating or
+  importing a whole level. A level can never have fewer enemies than the
+  misses in the last run: the editor will not remove them, and any that are
+  missing are added when the level is played.
 
 ## Controls
 

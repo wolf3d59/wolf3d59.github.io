@@ -13,7 +13,7 @@ import { Quiz, QuizResult, cityChance } from "./quiz.js";
 import { addBank, addExtra, bankCount, bankReady, clearBank, clearExtra, extraCount } from "./words.js";
 import { readPdf } from "./bank.js";
 import { AMMO_FOR, Game, HULL_FOR, LOADOUT_POINTS, Loadout, SPEED_FOR } from "./game.js";
-import { Editor, CUSTOM_KEY } from "./editor.js";
+import { Editor, CUSTOM_KEY, EDITS_PER_RIGHT, addEdits, edits, setMisses, ensureEnemies, ranOnce, setRan } from "./editor.js";
 import { Net, lobbyErrorText } from "./net.js";
 import { holdButton, initInput, pollPad, readControls, releaseInput } from "./input.js";
 import { hushAudio, music, muted, setMusicVolume, setMuted, sfx, unlockAudio } from "./audio.js";
@@ -64,6 +64,7 @@ function customLevel(): Level | null {
 const classicAt = () => Math.max(1, Math.min(LAST_CLASSIC, parseInt(store.get("hoverspeed.level") || "1", 10) || 1));
 const cityAt = () => Math.max(1, parseInt(store.get("hoverspeed.city") || "1", 10) || 1);
 function refreshMenu() {
+  ($("edit") as HTMLButtonElement).disabled = !ranOnce() || edits() < 1; // shut until a run has earned something
   $("progress").textContent = `NEXT · CLASSIC ${classicAt()} · CITY ${cityAt()}`;
   const box = $("extra"), bank = bankCount(), n = bank.vocab + bank.other || extraCount();
   box.textContent = bank.vocab + bank.other ? `${bank.vocab} vocabulary + ${bank.other} other questions loaded` : n ? `+${n} of your own` : "";
@@ -140,8 +141,10 @@ function startQuiz(coop: boolean, custom: Level | null = null) {
 /** The run is over: straight into whatever it earned, with nothing said about it. */
 quiz.onDone = (res: QuizResult) => {
   dents = res.wrong === 0 ? 0 : res.wrong === 1 ? 1 : res.wrong < 4 ? 2 : 3;
+  setMisses(res.wrong);
+  if (res.verdict !== "guess") { addEdits(res.right * EDITS_PER_RIGHT); setRan(); }
   if (res.verdict === "guess") earned = { kind: "guess", n: 0, level: guessLevel() };
-  else if (intent.custom) earned = { kind: "custom", n: 0, level: intent.custom };
+  else if (intent.custom) earned = { kind: "custom", n: 0, level: ensureEnemies(intent.custom, res.wrong) };
   else if (Math.random() < cityChance(res.wrong)) earned = { kind: "city", n: cityAt(), level: cityLevel(cityAt()) };
   else earned = { kind: "classic", n: classicAt(), level: classicLevel(classicAt()) };
   sfx.warp();
@@ -410,7 +413,7 @@ $("solo").onclick = () => startQuiz(false);
 for (let i = 0; i < 5; i++) $("ch" + i).addEventListener("pointerdown", (e) => { e.preventDefault(); if (mode === "quiz" && !paused) quiz.choose(i); });
 $("q-why").addEventListener("click", () => { if (mode === "quiz" && !paused) quiz.dismiss(); });
 $("coop").onclick = () => startQuiz(true);
-$("edit").onclick = () => { unlockAudio(); openEditor(); };
+$("edit").onclick = () => { unlockAudio(); if (ranOnce() && edits() > 0) openEditor(); };
 codeIn.addEventListener("keydown", (e) => { if (e.key === "Enter") $("coop").click(); });
 $("b-view").onclick = () => setWire(!wire);
 $("b-top").onclick = () => setTop(!topDown);
