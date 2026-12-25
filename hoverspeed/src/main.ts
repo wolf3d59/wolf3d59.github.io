@@ -145,8 +145,14 @@ quiz.onDone = (res: QuizResult) => {
   if (res.verdict !== "guess") { addEdits(res.right * EDITS_PER_RIGHT); setRan(); }
   if (res.verdict === "guess") earned = { kind: "guess", n: 0, level: guessLevel() };
   else if (intent.custom) earned = { kind: "custom", n: 0, level: fitToRun(intent.custom, res.wrong) };
-  else if (Math.random() < cityChance(res.wrong)) earned = { kind: "city", n: cityAt(), level: cityLevel(cityAt()) };
-  else earned = { kind: "classic", n: classicAt(), level: classicLevel(classicAt()) };
+  else {
+    // a coin toss, but never three of a kind running: after two city levels the next is classic,
+    // and after two classic ones a clean run is sure of the city
+    const past = store.get("hoverspeed.kinds") || "";
+    const city = past.endsWith("cc") ? false : past.endsWith("aa") && res.wrong === 0 ? true : Math.random() < cityChance(res.wrong);
+    store.set("hoverspeed.kinds", (past + (city ? "c" : "a")).slice(-2));
+    earned = city ? { kind: "city", n: cityAt(), level: cityLevel(cityAt()) } : { kind: "classic", n: classicAt(), level: classicLevel(classicAt()) };
+  }
   sfx.warp();
   if (intent.coop && earned.kind !== "guess") void joinRoom(earned.level);
   else startGame(earned.level, 1);
