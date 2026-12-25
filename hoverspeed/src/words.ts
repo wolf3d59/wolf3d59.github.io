@@ -8,6 +8,7 @@
 // The meaning is optional, and so are the last two wrong answers.
 
 import type { BankQuestion } from "./bank.js";
+import { MORE } from "./words2.js";
 
 export interface Question {
   /** Stable id, so that what was missed can be asked again another day. */
@@ -183,7 +184,7 @@ const EXTRA_KEY = "hoverspeed.questions", STATE_KEY = "hoverspeed.words";
 const get = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const set = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
 
-const builtin = parseQuestions(BANK);
+const builtin = parseQuestions(BANK + MORE);
 let extra = parseQuestions(get(EXTRA_KEY) || "");
 
 // ---- a question bank read from the player's own file: while there is one, it is what
