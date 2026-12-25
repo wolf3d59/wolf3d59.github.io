@@ -74,7 +74,7 @@ const TILES = Array.from({ length: VARIANTS }, (_, v) => tileMesh(v, v % 3 === 0
 const PLAIN = Array.from({ length: VARIANTS }, (_, v) => tileMesh(v, false));
 
 /** A straight run of road: tile k covers k*L to (k+1)*L along it, from tile k0 on. No arches in the six tiles from `gap`. */
-interface Frame { x: number; y: number; z: number; yaw: number; k0: number; gap: number }
+interface Frame { x: number; y: number; z: number; yaw: number; k0: number; gap: number; /** the road stops here: a ramp left it, and the road it leads to runs right above or below */ cut?: number }
 interface Pose { x: number; y: number; z: number; yaw: number; pitch: number }
 type Kind = "l" | "r" | "u" | "d" | "b";
 /** The piece of road an answer calls up: it leaves `from` at s0 and is `len` long. */
@@ -235,6 +235,7 @@ export class Quiz {
       const e = branchPose(b, len);
       b.end = { x: e.x, y: e.y, z: e.z, yaw: e.yaw, k0: 0, gap: -1e9 };
       from.gap = Math.floor(s0 / L);
+      if (kind === "u" || kind === "d") from.cut = s0;
     } else this.boostT = 0.7;
     this.active = b;
     this.branches.push(b);
@@ -391,7 +392,17 @@ export class Quiz {
     const sp = (p.x - f.x) * fx + (p.z - f.z) * fz, side = Math.abs((p.x - f.x) * fz - (p.z - f.z) * fx);
     if (side > 640) return;
     const reach = current ? AHEAD * L : Math.sqrt(640 * 640 - side * side);
-    const k1 = Math.floor((sp + reach) / L);
+    let k1 = Math.floor((sp + reach) / L);
+    if (f.cut !== undefined) {
+      // whole tiles up to the fork, then a bare strip of deck: no piers, towers or arches past it
+      const kc = Math.floor(f.cut / L), at = (s: number, side: number, up: number): Vec3 => [f.x + fx * s + fz * side * W, f.y + up, f.z + fz * s - fx * side * W];
+      k1 = Math.min(k1, kc - 1);
+      if (f.cut > kc * L + 0.01 && sp - f.cut < 700) {
+        const a = at(kc * L, 1, 0), c = at(kc * L, -1, 0), d = at(f.cut, -1, 0), e = at(f.cut, 1, 0);
+        r.tri(a, c, d, ROAD, 0.2); r.tri(a, d, e, ROAD, 0.2);
+        for (const s of [1, -1]) for (const y of [0.06, 0.8]) r.line(at(kc * L, s, y), at(f.cut, s, y), RAIL, 1);
+      }
+    }
     for (let k = Math.max(f.k0, Math.floor((sp - (current ? 2 * L : 100)) / L)); k <= k1; k++) {
       const v = ((k % VARIANTS) + VARIANTS) % VARIANTS;
       r.mesh((k >= f.gap && k < f.gap + 6 ? PLAIN : TILES)[v], model(f.x + fx * k * L, f.y, f.z + fz * k * L, f.yaw));
