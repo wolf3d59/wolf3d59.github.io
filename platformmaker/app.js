@@ -348,21 +348,24 @@ async function changeSkin(file) {
   const id = ++request;
   const info = $("skinInfo");
   if (!emu) { info.textContent = "Wait for the game to start, then try again."; return; }
-  info.textContent = "Preparing graphics…";
+  info.textContent = "Preparing cartridge…";
   try {
+    const result = {};
     let next = stock;
     if (file) {
-      const {reskin} = await import("./cartridge.js");
-      next = await reskin(file, stock, await (await fetchOk("skin.json")).json());
+      const {reskin} = await import("./cartridge.js?v=2");
+      next = await reskin(file, stock, await (await fetchOk("skin.json")).json(), result);
     }
     if (id !== request) return;
     const current = added.length ? buildRom(added,next).rom : next;
     boot(current,sramNow());
     original = next;
     rom = current;
-    $("activeSkin").textContent = file ? file.name : "Default graphics";
+    $("activeSkin").textContent = file ? file.name : "Default cartridge";
     $("resetSkin").hidden = !file;
-    info.textContent = file ? "Hero, selected enemies, items and blocks applied locally. Download to keep this skin." : "Default restored. Drop a compatible .nes or .fds to change graphics.";
+    info.textContent = !file ? "Default graphics and audio restored." :
+      result.audio ? "Graphics, music and sound effects imported locally. Download the ROM to keep them." :
+      "Graphics imported. Audio was unrecognized, so the default sound is still in use.";
   } catch (error) {
     if (id === request) info.textContent = error.message;
   }

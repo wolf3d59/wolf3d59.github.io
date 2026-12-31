@@ -13,12 +13,12 @@
 
 <main>
 <section id="skins">
-  <strong id="activeSkin">Default graphics</strong>
+  <strong id="activeSkin">Default cartridge</strong>
   <button id="choose">Choose cartridge</button>
   <input hidden type="file" accept=".nes,.fds" id="donor">
   <button id="resetSkin" hidden>Use default</button>
   <button class="go" id="saveRom" disabled>Download ROM</button>
-  <small id="skinInfo" role="status">Drop Super Mario Bros. (.nes Japan/USA or .fds Japan) to change graphics and restart. Files stay on your device.</small>
+  <small id="skinInfo" role="status">Drop Super Mario Bros. (.nes Japan/USA or .fds Japan) to import graphics, music and sound effects and restart. Files stay on your device.</small>
 </section>
 <section id="stage">
   <canvas id="screen" width="256" height="240"></canvas>
@@ -103,5 +103,5 @@
 </main>
 
 <script src="level.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body></html>

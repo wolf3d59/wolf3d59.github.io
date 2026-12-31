@@ -1,7 +1,8 @@
+import { importAudio } from "./audio-import.js";
 import { Skin } from "./skin.js";
 
 // Both supported releases carry the same two NES pattern tables.
-export async function reskin(file, base, manifest) {
+export async function reskin(file, base, manifest, result = {}) {
   const unsupported = new Error("Unsupported cartridge. Choose Super Mario Bros. (Japan/USA NES or Japan FDS).");
   if (![40976,41488,65500,65516].includes(file.size)) throw unsupported;
   const data = new Uint8Array(await file.arrayBuffer());
@@ -67,5 +68,8 @@ export async function reskin(file, base, manifest) {
     skin.setThemePalette(name,1,[0x36,0x17,0x0f]);
 
   }
+  result.audio = offset >= 32768
+    ? await importAudio(skin, data, "nes", offset-32768)
+    : await importAudio(skin, data, "fds", offset-316);
   return skin.rom;
 }
