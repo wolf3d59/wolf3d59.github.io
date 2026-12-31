@@ -1,0 +1,107 @@
+<!doctype html>
+<!-- data-mesen: where the emulator (mesen.js, mesen.wasm) is, relative to this page.  It is not kept in this
+     repository: the page is published beside the folder that has it. -->
+<html lang="en" data-mesen="./"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Platform Maker (NES)</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+  <h1>Platform Maker</h1>
+  <p>A platform game for the NES with a level editor in the cartridge. Play the levels, make your own with the controller, bring levels in from the PC editor and take yours out.</p>
+</header>
+
+<main>
+<section id="skins">
+  <strong id="activeSkin">Default graphics</strong>
+  <button id="choose">Choose cartridge</button>
+  <input hidden type="file" accept=".nes,.fds" id="donor">
+  <button id="resetSkin" hidden>Use default</button>
+  <button class="go" id="saveRom" disabled>Download ROM</button>
+  <small id="skinInfo" role="status">Drop Super Mario Bros. (.nes Japan/USA or .fds Japan) to change graphics and restart. Files stay on your device.</small>
+</section>
+<section id="stage">
+  <canvas id="screen" width="256" height="240"></canvas>
+  <div id="bar">
+    <span id="msg">Loading…</span>
+    <button id="restart" title="Switch the console off and on again. The level in the editor is kept.">Restart</button>
+    <button id="fs" title="Full screen">Full screen</button>
+  </div>
+  <!-- touch: player 1's controller (shown on touch screens) -->
+  <div id="pads">
+    <div id="dpad" aria-label="Direction pad"><i class="u">▲&#xFE0E;</i><i class="l">◀&#xFE0E;</i><i class="r">▶&#xFE0E;</i><i class="d">▼&#xFE0E;</i></div>
+    <div id="mid"><button data-k="select">SELECT</button><button data-k="start">START</button></div>
+    <div id="ab"><button data-k="B">B</button><button data-k="A">A</button></div>
+  </div>
+</section>
+
+<div id="panels">
+<section class="card" id="bring">
+  <h2>Bring a level</h2>
+  <p>Drop level files (<b>.json</b>) from the PC editor here, or pick them.</p>
+  <div id="drop"><label class="btn">Pick level files<input id="pick" type="file" accept=".json,application/json" multiple hidden></label><span>or drop them anywhere on the page</span></div>
+  <ul id="dropped"></ul>
+  <div class="row"><button id="toCart" disabled>Put on the cartridge</button><button id="clearDropped" hidden>Clear the list</button></div>
+  <p id="bringNote" class="small" role="status"></p>
+  <p class="small"><b>Put on the cartridge</b> adds the levels in front of the ones the game comes with: pick them with left and right on the title. <b>Open in the editor</b> (levels of one section that fit) makes the level the one <b>MAKE A LEVEL</b> and <b>PLAY MY LEVEL</b> use; it replaces the level that is in the editor.</p>
+  <p id="cartInfo" class="small"></p>
+  <div class="row"><button id="original" hidden>Back to the original cartridge</button></div>
+</section>
+
+<section class="card" id="take">
+  <h2>Take my level out</h2>
+  <p>The level in the editor, as a file the PC editor opens.</p>
+  <div class="row"><input id="outName" type="text" value="MY LEVEL.json" maxlength="60" spellcheck="false" aria-label="File name"><button id="takeOut">Download</button></div>
+  <p id="takeNote" class="small"></p>
+</section>
+
+<section class="card" id="files">
+  <h2>Cartridge and save</h2>
+  <div class="row">
+    <button id="dlRom" title="The cartridge as it is now, with the levels you added: for an emulator or a flash cartridge">Download the .nes</button>
+    <button id="dlSav" title="The cartridge's battery memory (8192 bytes): the level in the editor">Download the save (.sav)</button>
+    <label class="btn" title="Put a battery save back: it replaces the level in the editor">Load a .sav<input id="pickSav" type="file" accept=".sav,.srm" hidden></label>
+  </div>
+  <p class="small">The level you make is kept in this browser: it is still here when you come back.</p>
+</section>
+
+<section class="card" id="howto">
+  <h2>How to play</h2>
+  <h3>The title</h3>
+  <p>Up and down choose <b>1 PLAYER GAME</b>, <b>2 PLAYER GAME</b>, <b>MAKE A LEVEL</b> or <b>PLAY MY LEVEL</b>; left and right pick the level; START or A begins.</p>
+  <h3>The keys</h3>
+  <table>
+    <tr><th></th><th>Player 1</th><th>Player 2</th></tr>
+    <tr><td>d-pad</td><td><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></td><td><kbd>A</kbd> <kbd>D</kbd> <kbd>W</kbd> <kbd>S</kbd></td></tr>
+    <tr><td>B</td><td><kbd>Z</kbd></td><td><kbd>F</kbd></td></tr>
+    <tr><td>A</td><td><kbd>X</kbd></td><td><kbd>G</kbd></td></tr>
+    <tr><td>START</td><td><kbd>Enter</kbd></td><td><kbd>1</kbd></td></tr>
+    <tr><td>SELECT</td><td><kbd>Shift</kbd></td><td><kbd>2</kbd></td></tr>
+  </table>
+  <p>Controllers work too: the first is player 1's, the second player 2's. On a pad with four face buttons the lower and right ones are A, the left and upper ones B. On a phone the buttons under the screen are player 1's.</p>
+  <h3>In play</h3>
+  <p>Left and right walk; <b>A</b> jumps (hold it to go higher); hold <b>B</b> to run, and to throw once you have the flower; down ducks and goes down a pipe; up climbs and opens a door. <b>START</b> pauses.</p>
+  <p><b>Two players:</b> START on pad 2 joins. A player who is lost comes back at the next pipe or door.</p>
+  <h3>The editor</h3>
+  <ul>
+    <li>The d-pad moves the cursor.</li>
+    <li><b>A</b> puts the brush; <b>B</b> rubs out.</li>
+    <li><b>SELECT</b>: the next brush. Hold SELECT and press left or right to step through the brushes.</li>
+    <li><b>SELECT + up</b>: the next backdrop (the sea one is under water).</li>
+    <li><b>Pipes and doors join themselves in pairs</b>: put one down and it waits (a mark shows on it); the next pipe or door you put down is joined to it, both ways. Rubbing one out takes its way in with it.</li>
+    <li>The brush <b>LINK PIPE DOOR</b> (right after DOOR) is for anything else: press A on a pipe mouth or a door, then A where it should lead instead: another pipe, a door, or any spot.</li>
+    <li><b>START</b>: try the level. In play START pauses, and then SELECT goes back to the editor.</li>
+    <li><b>SELECT + START</b>: back to the title.</li>
+  </ul>
+</section>
+
+<footer>
+  <p>Art and music: PlatformerEd's, the noir PC game this is the console version of (its own drawings and tunes, and pieces of the freely licensed packs it credits, among them Kenney's 1-Bit packs, CC0).</p>
+  <p>The console is the emulator <a href="https://github.com/SourMesen/Mesen" target="_blank" rel="noopener">Mesen</a> (GPL v3, <a id="mesenLicence" href="./MESEN-LICENSE">licence</a>), compiled to WebAssembly and loaded from its own folder.</p>
+</footer>
+</div>
+</main>
+
+<script src="level.js"></script>
+<script src="app.js"></script>
+</body></html>
