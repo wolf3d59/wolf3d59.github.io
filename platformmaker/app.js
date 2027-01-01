@@ -43,7 +43,7 @@ const plural = (n, one, many) => n + " " + (n === 1 ? one : many || one + "s");
 // ------------------------------------------------------------------ storage
 // localStorage (written at once, also while the page is being left): the battery memory, and the marks of the
 // JSON files this page wrote.  IndexedDB (room for more): the levels added to the cartridge.
-const KEY_SRAM = "platformmaker:sram", KEY_MADE = "platformmaker:made";
+const KEY_SRAM = "platformmaker:sram", KEY_MADE = "platformmaker:made", KEY_SKIN = "platformmaker:skin";
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch (err) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (err) { return false; } };
 const db = () => new Promise((ok, no) => {
@@ -211,7 +211,7 @@ for (const t of ["contextmenu", "selectstart", "dragstart", "gesturestart"]) $("
 // level banks are the ones between, exactly what L.packRom(files, 3, font, n) makes.
 const FIRST_LEVEL_BANK = 3;
 let tables = null;       // tables.json: what level.js needs
-let original = null;     // game.nes as it was fetched
+let original = null;     // the cartridge chosen (noir, sunny or one's own) with the levels it comes with
 let baseFiles = [];      // the levels it comes with
 let added = [];          // levels put on it here, newest first (kept in IndexedDB)
 let rom = null;          // the cartridge that is running: `original`, or it with [added..., baseFiles...]
@@ -335,41 +335,62 @@ $("original").addEventListener("click", async () => {
   await setAdded([]);
   bringNote("The cartridge is the original one again.");
 });
-let stock, request = 0;
-$("choose").onclick = () => $("donor").click();
-$("donor").onchange = e => {
-  const file = e.target.files[0];
-  e.target.value = "";
-  if (file) changeSkin(file);
+// ------------------------------------------------------------------ the three cartridges: the same game in another look
+let stock = null;        // the noir cartridge, game.nes; the other two differ from it only in pictures and sound
+let sunny = null;        // sunny.nes, fetched when it is first wanted
+let own = null;          // { rom, name }: the game with the graphics and sound of a file brought here
+let skin = "noir", request = 0;
+const SKIN_NAMES = { noir: "Noir", sunny: "Sunny" };
+const skinInfo = (text, bad) => { $("skinInfo").textContent = text; $("skinInfo").classList.toggle("bad", !!bad); };
+const withAdded = (base) => (added.length ? buildRom(added, base).rom : base);
+const getSunny = async () => {
+  if (sunny) return sunny;
+  const bytes = new Uint8Array(await (await fetchOk("sunny.nes")).arrayBuffer());
+  if (bytes.length !== stock.length || bytes[0] !== 0x4E || bytes[1] !== 0x45 || bytes[2] !== 0x53) throw new Error("sunny.nes is not the cartridge");
+  return (sunny = bytes);
 };
-$("resetSkin").onclick = () => changeSkin(null);
-$("saveRom").onclick = () => download(rom, original === stock ? "platform-maker.nes" : "platform-maker-custom.nes");
-async function changeSkin(file) {
-  const id = ++request;
-  const info = $("skinInfo");
-  if (!emu) { info.textContent = "Wait for the game to start, then try again."; return; }
-  info.textContent = "Preparing cartridge…";
-  try {
-    const result = {};
-    let next = stock;
-    if (file) {
-      const {reskin} = await import("./cartridge.js?v=2");
-      next = await reskin(file, stock, await (await fetchOk("skin.json")).json(), result);
-    }
-    if (id !== request) return;
-    const current = added.length ? buildRom(added,next).rom : next;
-    boot(current,sramNow());
-    original = next;
-    rom = current;
-    $("activeSkin").textContent = file ? file.name : "Default cartridge";
-    $("resetSkin").hidden = !file;
-    info.textContent = !file ? "Default graphics and audio restored." :
-      result.audio ? "Graphics, music and sound effects imported locally. Download the ROM to keep them." :
-      "Graphics imported. Audio was unrecognized, so the default sound is still in use.";
-  } catch (error) {
-    if (id === request) info.textContent = error.message;
-  }
+function showSkin() {
+  for (const [id, name] of [["pickNoir", "noir"], ["pickSunny", "sunny"], ["playOwn", "own"]]) $(id).setAttribute("aria-pressed", String(skin === name));
+  $("own").classList.toggle("on", skin === "own");
+  $("playOwn").textContent = skin === "own" ? "Playing" : "Play here";
 }
+async function playSkin(name) {
+  if (!emu) { skinInfo("Wait for the game to start, then try again."); return; }
+  if (name === skin) return;
+  const id = ++request;
+  try {
+    const next = name === "own" ? own.rom : name === "sunny" ? await getSunny() : stock;
+    if (id !== request) return;                              // (another one was picked meanwhile)
+    const current = withAdded(next);
+    boot(current, sramNow());
+    original = next; rom = current; skin = name;
+    if (name !== "own") lsSet(KEY_SKIN, name);               // (a file brought here is not kept)
+    showSkin();
+    skinInfo("Now playing: " + (SKIN_NAMES[name] || "the game with " + own.name) + ". The level in the editor and the levels you added are kept.");
+  } catch (err) { if (id === request) skinInfo("Could not change the cartridge: " + err.message, true); }
+}
+// a cartridge file: its graphics and sound go onto a copy of the game, which can then be played here or downloaded
+async function bringCartridge(file) {
+  if (!stock) { skinInfo("Wait for the game to start, then try again."); return; }
+  const id = ++request;
+  skinInfo("Preparing " + file.name + "…");
+  try {
+    const result = {}, { reskin } = await import("./cartridge.js?v=2");
+    const made = await reskin(file, stock, await (await fetchOk("skin.json")).json(), result);
+    if (id !== request) return;
+    own = { rom: made, name: file.name };
+    if (skin === "own") { skin = ""; }                       // (the one running is the file brought before)
+    $("ownName").textContent = file.name; $("ownHint").textContent = "Ready. Click to pick another"; $("ownReady").hidden = false;
+    showSkin();
+    skinInfo((result.audio ? "Its graphics, music and sounds are" : "Its graphics are in; the music was not recognized, so the game keeps its own. It is") + " on the cartridge. Play it here, or download the .nes for an emulator or a flash cartridge.");
+  } catch (err) { if (id === request) skinInfo(err.message, true); }
+}
+$("pickNoir").addEventListener("click", () => playSkin("noir"));
+$("pickSunny").addEventListener("click", () => playSkin("sunny"));
+$("playOwn").addEventListener("click", () => { if (own && skin !== "own") playSkin("own"); });
+$("saveOwn").addEventListener("click", () => { if (own) download(withAdded(own.rom), "platform-maker-custom.nes"); });
+$("choose").addEventListener("click", () => $("donor").click());
+$("donor").addEventListener("change", (ev) => { const file = ev.target.files[0]; ev.target.value = ""; if (file) bringCartridge(file); });
 // files dropped anywhere on the page
 let dragDepth = 0;
 addEventListener("dragenter", (ev) => { if (ev.dataTransfer && [...ev.dataTransfer.types].includes("Files")) { dragDepth++; document.body.classList.add("dragging"); } });
@@ -381,7 +402,7 @@ addEventListener("drop", (ev) => {
   ev.preventDefault();
   const files = [...ev.dataTransfer.files];
   const donor = files.find(f => /\.(nes|fds)$/i.test(f.name));
-  if (donor) return changeSkin(donor);
+  if (donor) { bringCartridge(donor); $("skins").scrollIntoView({ block: "nearest" }); return; }
   bring(files);
   $("bring").scrollIntoView({ block: "nearest" });
 });
@@ -402,7 +423,7 @@ $("takeOut").addEventListener("click", () => {
 });
 
 // ------------------------------------------------------------------ the cartridge and the save, as files
-$("dlRom").addEventListener("click", () => download(rom, added.length ? "platform-maker-with-my-levels.nes" : "platform-maker.nes"));
+$("dlRom").addEventListener("click", () => download(rom, "platform-maker" + (skin === "noir" ? "" : skin === "sunny" ? "-sunny" : "-custom") + (added.length ? "-with-my-levels" : "") + ".nes"));
 $("dlSav").addEventListener("click", () => { if (emu) download(sramNow(), "platform-maker.sav"); });
 async function loadSav(f) {
   const bytes = new Uint8Array(await f.arrayBuffer());
@@ -483,6 +504,8 @@ const fetchOk = async (url) => { const r = await fetch(url, { cache: "no-cache" 
     tables = tabs; original = new Uint8Array(romBuf);
     if (original[0] !== 0x4E || original[1] !== 0x45 || original[2] !== 0x53 || levelBanks(original) < 1) throw new Error("game.nes is not the cartridge");
     baseFiles = L.unpackRom(original.subarray(...levelArea(original)), FIRST_LEVEL_BANK, tables.tiles.font);
+    stock = original;
+    if (lsGet(KEY_SKIN) === "sunny") try { original = await getSunny(); skin = "sunny"; } catch (err) { console.warn(err); }
     rom = original; banksUsed = buildRom([]).banks;
     if (Array.isArray(kept) && kept.length) {
       // the added levels are packed again onto the cartridge as it is today (the game may have been updated since)
@@ -492,7 +515,7 @@ const fetchOk = async (url) => { const r = await fetch(url, { cache: "no-cache" 
     mesen = await window.Mesen({ locateFile: (f) => base + f });
     mesen._nes_init(rate);
     boot(rom, storedSram());
-    stock = original; $("saveRom").disabled = false;
+    showSkin();
     showCart(); showDropped();
     requestAnimationFrame(tick);
   } catch (err) {
@@ -505,5 +528,5 @@ const fetchOk = async (url) => { const r = await fetch(url, { cache: "no-cache" 
 window.platformMaker = { L, stats, seats, bring, persist,
   get running() { return !!emu; }, get mesen() { return mesen; }, get tables() { return tables; }, get rom() { return rom; },
   get original() { return original; }, get added() { return added; }, get dropped() { return dropped; }, get baseFiles() { return baseFiles; },
-  sram: () => sramNow(), get sound() { return !!soundOn(); } };
+  get skin() { return skin; }, get own() { return own; }, sram: () => sramNow(), get sound() { return !!soundOn(); } };
 })();

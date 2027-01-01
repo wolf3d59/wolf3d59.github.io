@@ -4,7 +4,7 @@
 <html lang="en" data-mesen="./"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Platform Maker (NES)</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=3">
 </head><body>
 <header>
   <h1>Platform Maker</h1>
@@ -12,13 +12,15 @@
 </header>
 
 <main>
-<section id="skins">
-  <strong id="activeSkin">Default cartridge</strong>
-  <button id="choose">Choose cartridge</button>
+<section id="skins" aria-label="Choose a cartridge">
+  <button class="cart" id="pickNoir" aria-pressed="true"><img src="noir.png" alt="" width="96" height="72"><span><b>Noir</b><i>The city at night</i></span></button>
+  <button class="cart" id="pickSunny" aria-pressed="false"><img src="sunny.png" alt="" width="96" height="72"><span><b>Sunny</b><i>Blue skies, Pip the fox and new tunes</i></span></button>
+  <div class="cart" id="own">
+    <button id="choose"><span><b id="ownName">Your own cartridge</b><i id="ownHint">Drop a file here or click to pick it</i></span></button>
+    <div id="ownReady" hidden><button class="go" id="playOwn" aria-pressed="false">Play here</button><button id="saveOwn">Download</button></div>
+  </div>
   <input hidden type="file" accept=".nes,.fds" id="donor">
-  <button id="resetSkin" hidden>Use default</button>
-  <button class="go" id="saveRom" disabled>Download ROM</button>
-  <small id="skinInfo" role="status">Drop Super Mario Bros. (.nes Japan/USA or .fds Japan) to import graphics, music and sound effects and restart. Files stay on your device.</small>
+  <small id="skinInfo" role="status">Same levels in each. Your own: Super Mario Bros. (.nes Japan/USA or .fds Japan) lends its graphics, music and sounds. The file stays on your device.</small>
 </section>
 <section id="stage">
   <canvas id="screen" width="256" height="240"></canvas>
@@ -96,12 +98,12 @@
 </section>
 
 <footer>
-  <p>Art and music: PlatformerEd's, the noir PC game this is the console version of (its own drawings and tunes, and pieces of the freely licensed packs it credits, among them Kenney's 1-Bit packs, CC0).</p>
+  <p>Noir's art and music: PlatformerEd's, the noir PC game this is the console version of (its own drawings and tunes, and pieces of the freely licensed packs it credits, among them Kenney's 1-Bit packs, CC0). Sunny's art and music were made for this game.</p>
   <p>The console is the emulator <a href="https://github.com/SourMesen/Mesen" target="_blank" rel="noopener">Mesen</a> (GPL v3, <a id="mesenLicence" href="./MESEN-LICENSE">licence</a>), compiled to WebAssembly and loaded from its own folder.</p>
 </footer>
 </div>
 </main>
 
 <script src="level.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body></html>

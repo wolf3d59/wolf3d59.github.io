@@ -74,8 +74,33 @@ footer { font-size: 12px; color: #888; text-align: center; padding: 4px 0 20px; 
   #stage { position: sticky; top: 8px; width: auto; flex: 0 1 768px; }
   #panels { flex: 0 1 430px; width: auto; }
 }
-#skins {display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;width:min(100%,768px);padding:10px;border:1px dashed #696969;border-radius:12px;background:#191919}
-#skins strong {color:#fc6;overflow-wrap:anywhere;margin-right:8px}
-#skinInfo {width:100%;text-align:center;color:#bbb}
-.dragging #skins {border-color:#fc6;background:#302714}
-@media(min-width:700px){#stage:not(:fullscreen) #screen {width:min(100%,768px,calc((100dvh - 235px)*256/240))}}
+/* ---- the three cartridges */
+#skins { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: min(100%, 768px); }
+.cart { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 88px; padding: 6px; border-radius: 12px; border: 2px solid #555; background: #191919; text-align: left; }
+.cart img { flex: none; border-radius: 6px; image-rendering: pixelated; object-fit: cover; }
+.cart span { min-width: 0; }
+.cart b { display: block; font-size: 16px; color: #fc6; overflow-wrap: anywhere; }
+.cart i { display: block; font: 12px/1.3 sans-serif; color: #bbb; }
+button.cart[aria-pressed=true], .cart.on { border-color: #fc6; background: #302714; }
+#own { flex-direction: column; align-items: stretch; justify-content: center; gap: 6px; border-style: dashed; }
+#own.on { border-style: solid; }
+#choose { flex: 1; border: 0; background: none; padding: 4px 6px; text-align: center; }
+#ownName { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#ownReady { display: flex; gap: 6px; }
+#ownReady[hidden] { display: none; }
+#ownReady button { flex: 1; padding: 6px 4px; }
+.dragging #own { border-color: #fc6; background: #302714; }
+#skinInfo { grid-column: 1 / -1; text-align: center; color: #bbb; }
+#skinInfo.bad { color: #f99; }
+@media (max-width: 620px) {
+  .cart { flex-direction: column; justify-content: center; text-align: center; gap: 4px; }
+  .cart img { width: 100%; height: 56px; }
+  button.cart i { display: none; }
+  .cart b { font-size: 14px; }
+}
+@media (min-width: 700px) { #stage:not(:fullscreen) #screen { width: min(100%, 768px, calc((100dvh - 275px) * 256 / 240)); } }
+@media (min-width: 1240px) and (pointer: fine) {
+  main { flex-wrap: wrap; }
+  #skins { flex: 0 0 100%; grid-template-columns: repeat(3, minmax(0, 300px)); justify-content: center; }
+}
+@media (pointer: coarse) { header p { display: none; } }

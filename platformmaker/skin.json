@@ -2,7 +2,7 @@
  "format": 1,
  "rom": {
   "size": 655376,
-  "sha1": "9e61d3d1c6c136f2380be188003802364ae06528"
+  "sha1": "4c81a16c053de8a4bed253f45283140c4edc62d7"
  },
  "nes_rgb": [
   [
@@ -328,7 +328,67 @@
  ],
  "font": {
   "chars": " 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-.!*:?/>",
-  "offset": 524304
+  "offset": 524304,
+  "labels": {
+   "LEFT AND RIGHT PICK THE LEVEL": [
+    45,
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    0
+   ],
+   "PAD 2 START: PLAYER 2 JOINS": [
+    59,
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71
+   ],
+   "A PUT  B RUB  SEL BRUSH  SEL+UP BACKDROP  START TRY": [
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    87,
+    88,
+    89,
+    90,
+    91,
+    92,
+    93,
+    94,
+    95
+   ]
+  }
  },
  "cells": {
   "names": {
