@@ -43,7 +43,9 @@ export async function importAudio(skin, data, kind, start) {
   const bank = data.slice(start+offset,start+offset+0xd2a);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256",bank));
   if (Array.from(digest,x=>x.toString(16).padStart(2,"0")).join("") !== expected) return false;
-  if (skin.m.rom.sha1 !== "3e9441a02b173550dcf2f8e7fd50a575d9aa3fae")
+  // Only the sound bank matters here: levels and the editor can change without touching it.
+  const driver = new Uint8Array(await crypto.subtle.digest("SHA-256",skin.rom.slice(0x4010,0x6010)));
+  if (Array.from(driver,x=>x.toString(16).padStart(2,"0")).join("") !== "c3a78e08c41f97f125c0fe98230009de53f8a0c258999e5034429a266e464b5e")
     throw new Error("Audio adapter requires the matching Platform Maker build.");
 
   // SOUND is PRG bank 2. Move the local engine to $92D0, its state
