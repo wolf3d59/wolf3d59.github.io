@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RetroVega (PlayStation)</title>
+<style>
+html, body { margin: 0; height: 100%; background: #000; color: #9ab; font: 14px/1.4 system-ui, sans-serif; }
+#wrap { display: flex; flex-direction: column; height: 100%; }
+#game { flex: 1; min-height: 0; }
+#note { padding: 6px 12px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="wrap">
+<div id="game"></div>
+<div id="note">RetroVega's PlayStation disc, running in the browser. Plug in two controllers before starting for split screen;
+the first loading screen takes a little while.</div>
+</div>
+<script>
+EJS_player = '#game';
+EJS_core = 'pcsx_rearmed';
+EJS_gameUrl = 'rv.bin';
+EJS_gameName = 'RetroVega';
+EJS_pathtodata = 'https://cdn.emulatorjs.org/stable/data/';
+EJS_startOnLoaded = false;
+EJS_threads = false;
+</script>
+<script src="https://cdn.emulatorjs.org/stable/data/loader.js"></script>
+</body>
+</html>
