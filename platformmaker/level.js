@@ -411,6 +411,9 @@
       if (!destOf[k]) { destOf[k] = "D" + (dests.length + 1); dests.push({ name: destOf[k], sec: w.sec, x: w.dx, y: w.dy, exit: w.exit }); }
       return destOf[k];
     };
+    // the cells ways in lead to are kept free for their DESTINATION (under a hanging pipe that is the first free cell)
+    const arrivals = new Set();
+    for (const s of file.sections) for (const w of s.warps) arrivals.add(w.sec + "|" + key(w.dx, w.dy));
     file.sections.forEach((s, si) => {
       const water = (s.flags & FLAG_WATER) !== 0;
       let bg = water ? "UNDERWATER" : nameOf(THEMES, s.theme, "CLASSIC");
@@ -437,7 +440,7 @@
         if (e.mark && !marks[k]) marks[k] = e.mark;
       }
       // each way in gets its WARP MARKER on a free cell beside it (below first, as PC levels have it)
-      const free = (x, y) => inside(x, y) && !marks[key(x, y)] && !mods[key(x, y)];
+      const free = (x, y) => inside(x, y) && !marks[key(x, y)] && !mods[key(x, y)] && !arrivals.has(si + "|" + key(x, y));
       for (const w of ways) {
         const text = "TEXT:" + destName(w) + "," + (secName[w.sec] || secName[si]);
         let near = null;
