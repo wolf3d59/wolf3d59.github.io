@@ -62,11 +62,12 @@ export async function reskin(file, base, manifest, result = {}) {
   };
   // Free the old tiles together. Temporary palette IDs keep blank groups distinct.
   for (const [i,name] of Object.keys(cells).entries()) skin.setCell(name,picture([null,null,null,null]),128+i);
+  // The donor's black is drawn with the (black) ground colour. The palette's third colour stays white: the bounce
+  // blocks, springs, spikes, doors, goal pole and the editor's brush pictures are drawn in it.
   for (const [name,tiles] of Object.entries(cells))
-    skin.setCell(name,picture(tiles.map(t=>256+t)),1);
+    skin.setCell(name,picture(tiles.map(t=>256+t)).map(row=>row.map(v=>v===3?0:v)),1);
   for (const {name} of manifest.backdrops) {
-    skin.setThemePalette(name,1,[0x36,0x17,0x0f]);
-
+    skin.setThemePalette(name,1,[0x36,0x17,0x30]);
   }
   result.audio = offset >= 32768
     ? await importAudio(skin, data, "nes", offset-32768)
