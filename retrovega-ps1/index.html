@@ -5,17 +5,49 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RetroVega (PlayStation)</title>
 <style>
-html, body { margin: 0; height: 100%; background: #000; color: #9ab; font: 14px/1.4 system-ui, sans-serif; }
-#wrap { display: flex; flex-direction: column; height: 100%; }
-#game { flex: 1; min-height: 0; }
-#note { padding: 6px 12px; text-align: center; }
+html, body { margin: 0; height: 100%; background: #000; color: #9ab; font: 14px/1.45 system-ui, sans-serif; }
+#wrap { display: flex; flex-direction: column; min-height: 100%; }
+#game { height: 88vh; min-height: 360px; }
+#help { padding: 10px 16px 24px; max-width: 980px; margin: 0 auto; }
+#help p { margin: 6px 0; }
+table { border-collapse: collapse; margin: 8px 0 14px; width: 100%; }
+th, td { text-align: left; padding: 3px 10px 3px 0; border-bottom: 1px solid #1c2630; vertical-align: top; }
+th { color: #cde; font-weight: 600; }
+kbd { background: #16202a; border: 1px solid #2a3a48; border-radius: 3px; padding: 0 5px; color: #dfe; font: 12px ui-monospace, monospace; }
+h2 { color: #cde; font-size: 15px; margin: 14px 0 4px; }
 </style>
 </head>
 <body>
 <div id="wrap">
 <div id="game"></div>
-<div id="note">RetroVega's PlayStation disc, running in the browser. Plug in two controllers before starting for split screen;
-the first loading screen takes a little while.</div>
+<div id="help">
+<p>RetroVega's PlayStation disc, running in the browser. Plug in two controllers before pressing Start Game for
+split screen. The first loading screen takes a little while.</p>
+<h2>Controls</h2>
+<table>
+<tr><th>Does</th><th>Controller</th><th>Keyboard</th></tr>
+<tr><td>Steer; move the pointer aboard ship</td><td>D-pad</td><td>Arrow keys</td></tr>
+<tr><td>Fire guns; click aboard ship</td><td>Cross</td><td><kbd>X</kbd></td></tr>
+<tr><td>Fire a missile</td><td>Circle</td><td><kbd>Z</kbd></td></tr>
+<tr><td>Next target</td><td>Square</td><td><kbd>S</kbd></td></tr>
+<tr><td>Communications</td><td>Triangle</td><td><kbd>A</kbd></td></tr>
+<tr><td>Roll left, right</td><td>L1, R1</td><td><kbd>Q</kbd>, <kbd>E</kbd></td></tr>
+<tr><td>Afterburner</td><td>L2</td><td><kbd>W</kbd></td></tr>
+<tr><td>Close what is open; leave</td><td>Start</td><td><kbd>Enter</kbd></td></tr>
+<tr><td>Faster, slower, stop, full speed</td><td>Hold R2 + D-pad up, down, left, right</td><td>Hold <kbd>R</kbd> + arrows</td></tr>
+<tr><td>Autopilot to the next nav point</td><td>Hold Select + D-pad up</td><td>Hold <kbd>V</kbd> + <kbd>&uarr;</kbd></td></tr>
+<tr><td>Navigation page</td><td>Hold Select + D-pad down</td><td>Hold <kbd>V</kbd> + <kbd>&darr;</kbd></td></tr>
+<tr><td>Nearest target</td><td>Hold Select + D-pad left</td><td>Hold <kbd>V</kbd> + <kbd>&larr;</kbd></td></tr>
+<tr><td>Radar range</td><td>Hold Select + D-pad right</td><td>Hold <kbd>V</kbd> + <kbd>&rarr;</kbd></td></tr>
+<tr><td>Next gun</td><td>Hold Select + Cross</td><td>Hold <kbd>V</kbd> + <kbd>X</kbd></td></tr>
+<tr><td>Next missile</td><td>Hold Select + Circle</td><td>Hold <kbd>V</kbd> + <kbd>Z</kbd></td></tr>
+<tr><td>Lock the target</td><td>Hold Select + Square</td><td>Hold <kbd>V</kbd> + <kbd>S</kbd></td></tr>
+<tr><td>Damage display</td><td>Hold Select + Triangle</td><td>Hold <kbd>V</kbd> + <kbd>A</kbd></td></tr>
+<tr><td>Split screen: show both screens' displays</td><td>Hold Select</td><td>Hold <kbd>V</kbd></td></tr>
+</table>
+<p>The keyboard is player one. Keys and controllers can be changed in the emulator's menu (the controller icon in the
+bar under the game).</p>
+</div>
 </div>
 <script>
 EJS_player = '#game';
@@ -25,6 +57,33 @@ EJS_gameName = 'RetroVega';
 EJS_pathtodata = 'ejs/';
 EJS_startOnLoaded = false;
 EJS_threads = false;
+// As a console does: a read at an odd address is completed, not given the wrong bytes.
+EJS_defaultOptions = { 'pcsx_rearmed_exception_emulation': 'enabled' };
+// The emulator's own keys, but the afterburner (L2) on W: Tab moves the browser's focus.
+EJS_defaultControls = {
+  0: {
+    0: { value: 'x', value2: 'BUTTON_2' }, 1: { value: 's', value2: 'BUTTON_4' },
+    2: { value: 'v', value2: 'SELECT' }, 3: { value: 'enter', value2: 'START' },
+    4: { value: 'up arrow', value2: 'DPAD_UP' }, 5: { value: 'down arrow', value2: 'DPAD_DOWN' },
+    6: { value: 'left arrow', value2: 'DPAD_LEFT' }, 7: { value: 'right arrow', value2: 'DPAD_RIGHT' },
+    8: { value: 'z', value2: 'BUTTON_1' }, 9: { value: 'a', value2: 'BUTTON_3' },
+    10: { value: 'q', value2: 'LEFT_TOP_SHOULDER' }, 11: { value: 'e', value2: 'RIGHT_TOP_SHOULDER' },
+    12: { value: 'w', value2: 'LEFT_BOTTOM_SHOULDER' }, 13: { value: 'r', value2: 'RIGHT_BOTTOM_SHOULDER' },
+    14: { value: '', value2: 'LEFT_STICK' }, 15: { value: '', value2: 'RIGHT_STICK' },
+    16: { value: '', value2: 'LEFT_STICK_X:+1' }, 17: { value: '', value2: 'LEFT_STICK_X:-1' },
+    18: { value: '', value2: 'LEFT_STICK_Y:+1' }, 19: { value: '', value2: 'LEFT_STICK_Y:-1' },
+    20: { value: '', value2: 'RIGHT_STICK_X:+1' }, 21: { value: '', value2: 'RIGHT_STICK_X:-1' },
+    22: { value: '', value2: 'RIGHT_STICK_Y:+1' }, 23: { value: '', value2: 'RIGHT_STICK_Y:-1' },
+    24: { value: '' }, 25: { value: '' }, 26: { value: '' }, 27: { value: '' }, 28: { value: '' }, 29: { value: '' }
+  },
+  1: {}, 2: {}, 3: {}
+};
+// Keys that the browser would act on (focus, scrolling) stay with the game.
+window.addEventListener('keydown', function (e) {
+  if (['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].indexOf(e.key) >= 0 &&
+      !(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))
+    e.preventDefault();
+});
 </script>
 <script src="ejs/loader.js"></script>
 </body>
