@@ -212,9 +212,13 @@ for (const t of ["contextmenu", "selectstart", "dragstart", "gesturestart"]) $("
 const FIRST_LEVEL_BANK = 3;
 let tables = null;       // tables.json: what level.js needs
 let original = null;     // the cartridge chosen (noir, sunny or one's own) with the levels it comes with
-let baseFiles = [];      // the levels it comes with
+const baseOf = new WeakMap();                                // the levels a cartridge comes with (Sunny has more creatures in them than noir)
+function filesOf(r) {
+  if (!baseOf.has(r)) baseOf.set(r, L.unpackRom(r.subarray(...levelArea(r)), FIRST_LEVEL_BANK, tables.tiles.font));
+  return baseOf.get(r);
+}
 let added = [];          // levels put on it here, newest first (kept in IndexedDB)
-let rom = null;          // the cartridge that is running: `original`, or it with [added..., baseFiles...]
+let rom = null;          // the cartridge that is running: `original`, or it with [added..., its own levels...]
 let banksUsed = 0;
 const levelBanks = (r) => L.LEVEL_BANKS;                    // the PRG banks the levels may fill (the rest is backdrops and sound)
 const levelArea = (r) => [16 + FIRST_LEVEL_BANK * BANK, 16 + (FIRST_LEVEL_BANK + levelBanks(r)) * BANK];
@@ -222,7 +226,7 @@ const levelArea = (r) => [16 + FIRST_LEVEL_BANK * BANK, 16 + (FIRST_LEVEL_BANK +
 const cartName = (name) => [...String(name).toUpperCase().slice(0, 16)].map((c) => (tables.tiles.font.includes(c) ? c : " ")).join("").trim() || "LEVEL";
 // -> the ROM with these levels in front of its own; throws (in words) when they do not fit
 function buildRom(extra,base = original) {
-  const packed = L.packRom([...extra, ...baseFiles], FIRST_LEVEL_BANK, tables.tiles.font, levelBanks(original));
+  const packed = L.packRom([...extra, ...filesOf(base)], FIRST_LEVEL_BANK, tables.tiles.font, levelBanks(original));
   const out = base.slice();
   out.set(packed.bytes, levelArea(original)[0]);
   return { rom: out, banks: packed.banks };
@@ -238,7 +242,7 @@ async function setAdded(next) {
   showCart();
 }
 function showCart() {
-  const n = baseFiles.length + added.length;
+  const n = filesOf(original).length + added.length;
   $("cartInfo").textContent = "On the cartridge: " + plural(n, "level") + (added.length ? " (" + added.length + " added here: " + added.map((f) => cartName(f.name)).join(", ") + ")" : "")
     + ", " + banksUsed + " of " + levelBanks(original) + " level banks used. The menu holds " + L.MAX_FILES + " levels.";
   $("original").hidden = !added.length;
@@ -335,8 +339,8 @@ $("original").addEventListener("click", async () => {
   await setAdded([]);
   bringNote("The cartridge is the original one again.");
 });
-// ------------------------------------------------------------------ the three cartridges: the same game in another look
-let stock = null;        // the noir cartridge, game.nes; the other two differ from it only in pictures and sound
+// ------------------------------------------------------------------ the three cartridges: the game in three looks
+let stock = null;        // the noir cartridge, game.nes; one's own differs from it only in pictures and sound, Sunny also has more creatures
 let sunny = null;        // sunny.nes, fetched when it is first wanted
 let own = null;          // { rom, name }: the game with the graphics and sound of a file brought here
 let skin = "noir", request = 0;
@@ -375,7 +379,7 @@ async function bringCartridge(file) {
   const id = ++request;
   skinInfo("Preparing " + file.name + "…");
   try {
-    const result = {}, { reskin } = await import("./cartridge.js?v=3");
+    const result = {}, { reskin } = await import("./cartridge.js?v=4");
     const made = await reskin(file, stock, await (await fetchOk("skin.json")).json(), result);
     if (id !== request) return;
     own = { rom: made, name: file.name };
@@ -503,7 +507,7 @@ const fetchOk = async (url) => { const r = await fetch(url, { cache: "no-cache" 
       soundReady]);
     tables = tabs; original = new Uint8Array(romBuf);
     if (original[0] !== 0x4E || original[1] !== 0x45 || original[2] !== 0x53 || levelBanks(original) < 1) throw new Error("game.nes is not the cartridge");
-    baseFiles = L.unpackRom(original.subarray(...levelArea(original)), FIRST_LEVEL_BANK, tables.tiles.font);
+    filesOf(original);                                         // (throws if there are none)
     stock = original;
     if (lsGet(KEY_SKIN) === "sunny") try { original = await getSunny(); skin = "sunny"; } catch (err) { console.warn(err); }
     rom = original; banksUsed = buildRom([]).banks;
@@ -527,6 +531,6 @@ const fetchOk = async (url) => { const r = await fetch(url, { cache: "no-cache" 
 // for tests (tools/t_web.mjs)
 window.platformMaker = { L, stats, seats, bring, persist,
   get running() { return !!emu; }, get mesen() { return mesen; }, get tables() { return tables; }, get rom() { return rom; },
-  get original() { return original; }, get added() { return added; }, get dropped() { return dropped; }, get baseFiles() { return baseFiles; },
+  get original() { return original; }, get added() { return added; }, get dropped() { return dropped; }, get baseFiles() { return filesOf(original); },
   get skin() { return skin; }, get own() { return own; }, sram: () => sramNow(), get sound() { return !!soundOn(); } };
 })();

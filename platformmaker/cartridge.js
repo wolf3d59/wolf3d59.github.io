@@ -101,8 +101,10 @@ function applyGraphics(skin, picture) {
   for (const [name,id] of Object.entries({BALL:100,SPARK:101,HAMMER:128,PLAT:91,BRICKBIT:132,COINSM:96}))
     skin.setSmall(name,picture([id],1));
   const bg = (ids,width=2) => picture(ids.map(i=>256+i),width);
-  for (const [i,ch] of Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").entries())
-    skin.setGlyph(ch,bg([i],1).map(row=>row.map(v=>v ? 3 : 0)));
+  for (const [i,ch] of Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").entries()) {
+    const g = bg([i],1).map(row=>row.map(v=>v ? 3 : 0));
+    skin.setGlyph(ch,g[7].some(Boolean) ? g : [g[7],...g.slice(0,7)]);   // one line down: the status bar hides a tile's top line
+  }
 
   const rock = quad(180), brick = [69,69,71,71], shaft = [162,163,162,163];
   const cells = {
