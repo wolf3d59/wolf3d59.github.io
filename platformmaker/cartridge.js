@@ -1,4 +1,4 @@
-import { importAudio } from "./audio-import.js";
+import { importAudio } from "./audio-import.js?v=2";
 import { Skin } from "./skin.js?v=3";
 
 // Read only a verified pair of NES pattern tables.

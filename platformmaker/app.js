@@ -379,7 +379,7 @@ async function bringCartridge(file) {
   const id = ++request;
   skinInfo("Preparing " + file.name + "…");
   try {
-    const result = {}, { reskin } = await import("./cartridge.js?v=7");
+    const result = {}, { reskin } = await import("./cartridge.js?v=8");
     const made = await reskin(file, stock, await (await fetchOk("skin.json")).json(), result);
     if (id !== request) return;
     own = { rom: made, name: file.name };

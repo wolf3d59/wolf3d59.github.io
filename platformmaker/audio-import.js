@@ -67,6 +67,12 @@ export async function importAudio(skin, data, kind, start) {
     }
   }
   event[255]=128; // silence
+  // The old driver's song table is not read any more. Say in it which names share a
+  // track, so that the editor's tune button passes over the repeats.
+  const t = skin.m.songs.tables;
+  for (const id of Object.values(skin.m.songs.names)) {
+    skin.rom[t.bank+id-1]=0; skin.rom[t.lo+id-1]=area[id]; skin.rom[t.hi+id-1]=event[id];
+  }
   put(0x8100,area);
   put(0x8200,event);
   effects.forEach((groups,channel)=>{
