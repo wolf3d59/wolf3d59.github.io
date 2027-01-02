@@ -2,7 +2,7 @@
  "format": 2,
  "rom": {
   "size": 655376,
-  "sha1": "df13388cec5fed986380cf750546741c5a532d81"
+  "sha1": "fb1b3ea4ee4b4b10d222cd8148f45a5f8df579f6"
  },
  "nes_rgb": [
   [
@@ -695,8 +695,8 @@
     "RUN",
     "SWIM"
    ],
-   "show": 514275,
-   "steps": 514323,
+   "show": 514282,
+   "steps": 514330,
    "small": [
     [
      528400,
@@ -962,28 +962,30 @@
    "STAR": 32,
    "ONEUP": 33,
    "POISON": 34,
-   "VINEHEAD": 35
+   "VINEHEAD": 35,
+   "FLAG": 36
   },
-  "count": 57,
+  "count": 58,
   "tables": {
    "tl": 513860,
-   "tr": 513917,
-   "bl": 513974,
-   "br": 514031,
-   "up": 514088,
-   "wide": 514145,
-   "pal": 514202
+   "tr": 513918,
+   "bl": 513976,
+   "br": 514034,
+   "up": 514092,
+   "wide": 514150,
+   "pal": 514208
   },
   "small": {
-   "BALL": 48,
-   "SPARK": 49,
-   "HAMMER": 50,
-   "PLAT": 51,
-   "BRICKBIT": 52,
-   "COINSM": 53,
-   "CURSOR": 54
+   "BALL": 52,
+   "SPARK": 53,
+   "HAMMER": 54,
+   "PLAT": 55,
+   "BRICKBIT": 56,
+   "COINSM": 57,
+   "CURSOR": 58,
+   "MASK": 59
   },
-  "small_pal": 514354,
+  "small_pal": 514362,
   "creature_tiles": [
    128,
    129,
@@ -1172,9 +1174,9 @@
   ]
  },
  "palettes": {
-  "sprite": 514259,
-  "hero": 3847,
-  "theme": 514571
+  "sprite": 514266,
+  "hero": 4372,
+  "theme": 514580
  },
  "backdrops": [
   {

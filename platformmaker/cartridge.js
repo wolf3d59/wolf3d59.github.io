@@ -86,7 +86,7 @@ function applyGraphics(skin, picture) {
     BOSS1:[...Array(12).fill(blank),191,190,196,195,193,192,198,197,194,blank,200,199],
     MUSH:quad(118), ONEUP:quad(118), POISON:quad(118),
     STAR:[...pair(141),...pair(228)], FLOWER:[...pair(214),...pair(217)],
-    VINEHEAD:[...pair(224),...pair(225)]
+    VINEHEAD:[...pair(224),...pair(225)], FLAG:[126,127,blank,126]
   };
   // Release old frames before allocating shared patterns. Keep the original
   // ghost and falling stone, which have no matching cartridge sprites.
@@ -97,13 +97,15 @@ function applyGraphics(skin, picture) {
   for (const [name,ids] of Object.entries(sprites)) {
     const rows = picture(ids,skin.spriteSize(name)[0]/8);
     if (name === "SHELL") rows.reverse();
+    if (name === "GOOMBA_FLAT") rows.push(...rows.splice(8).reverse());   // the cartridge draws it upside down
     const palette = /^(GOOMBA|WING|BUZZY|BULLET|BLOOPER|POISON)/.test(name) ? 3 :
-      /^(KOOPA[12]|PKOOPA|ONEUP|VINEHEAD|PIRANHA|BRO|BOSS)/.test(name) ? 1 : 2;
+      /^(KOOPA[12]|PKOOPA|ONEUP|VINEHEAD|FLAG|PIRANHA|BRO|BOSS)/.test(name) ? 1 : 2;
     // Player two shares the green palette, with green in slot 3.
     skin.setSprite(name,palette === 1 ? rows.map(row=>row.map(v=>[0,3,1,2][v])) : rows,palette);
   }
   for (const [name,id] of Object.entries({BALL:100,SPARK:101,HAMMER:128,PLAT:91,BRICKBIT:132,COINSM:96}))
     skin.setSmall(name,picture([id],1));
+  skin.setSmall("MASK",Array(8).fill(Array(8).fill(1)),3);   // black, solid: hides a player inside a pipe
   const bg = (ids,width=2) => picture(ids.map(i=>256+i),width);
   for (const [i,ch] of Array.from("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ").entries()) {
     const g = bg([i],1).map(row=>row.map(v=>v ? 3 : 0));
