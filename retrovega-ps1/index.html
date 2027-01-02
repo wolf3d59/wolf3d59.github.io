@@ -60,7 +60,31 @@ EJS_pathtodata = 'ejs/';
 EJS_startOnLoaded = false;
 EJS_threads = false;
 // As a console does: a read at an odd address is completed, not given the wrong bytes.
-EJS_defaultOptions = { 'pcsx_rearmed_exception_emulation': 'enabled' };
+// The emulator's settings for this disc. The instruction cache's emulation, which the core has on
+// by default, costs a third or more of its speed in a browser and this program needs none of it;
+// where the emulator cannot keep full speed the sound breaks up and the music drags, worst in the
+// ship's rooms. No reverb and no dithering either: the disc uses neither.
+EJS_defaultOptions = {
+  'pcsx_rearmed_exception_emulation': 'enabled',
+  'pcsx_rearmed_icache_emulation': 'disabled',
+  'pcsx_rearmed_spu_reverb': 'disabled',
+  'pcsx_rearmed_dithering': 'disabled'
+};
+// Settings the emulator kept from an earlier visit come before these defaults: once, put these
+// into what it kept (after that, what a player changes in its menu stays changed).
+try {
+  if (!localStorage.getItem('rv-options-2')) {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      let kept;
+      try { kept = JSON.parse(localStorage.getItem(key)); } catch (e) { continue; }
+      if (!kept || typeof kept !== 'object' || !kept.settings || typeof kept.settings !== 'object') continue;
+      Object.assign(kept.settings, EJS_defaultOptions);
+      localStorage.setItem(key, JSON.stringify(kept));
+    }
+    localStorage.setItem('rv-options-2', '1');
+  }
+} catch (e) {}
 // The emulator's own keys, but the guns (Cross) on Space. Tab is the afterburner (L2): the
 // listener below keeps it, the arrows and Space from the browser.
 EJS_defaultControls = {
