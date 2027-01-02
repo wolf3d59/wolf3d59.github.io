@@ -1,5 +1,5 @@
 import { importAudio } from "./audio-import.js";
-import { Skin } from "./skin.js?v=2";
+import { Skin } from "./skin.js?v=3";
 
 // Read only a verified pair of NES pattern tables.
 export async function reskin(file, base, manifest, result = {}) {
@@ -141,7 +141,7 @@ function applyGraphics(skin, picture) {
     ICE:"T1_12 T1_13 T1_14 T43_3 T12_26", BRICK:"T12_5", PIPE_R:"T21_13",
     SEMI:"T40_12 T35_12 T36_12 T38_12 T39_12", BRIDGE:"T34_11 T3_19 T5_19",
     VINE:"T35_30", GRASS:"T37_11 T37_13 T37_10 T35_13 T36_11 T39_16 T38_17 T38_13 T36_10 T39_10",
-    CASTLE_BG:"T17_21 T11_16 T50_4 T45_1 T49_20", CLOUD_DECO:"T31_1"
+    CASTLE_BG:"T17_21 T11_16 T50_4 T45_1 T49_20", CLOUD_DECO:"T31_1", COIN:"COIN_DARK"
   };
   const variants = new Map();
   for (const [key,list] of Object.entries(aliases))
@@ -166,7 +166,7 @@ function applyGraphics(skin, picture) {
     skin.setCell(name,rows.map(row=>row.map(v=>colours[v])),palette);
   }
   paintThemes(skin,bg);
-
+  skin.seeThrough();
 }
 
 // Compose repeating scenery from the same pattern table as the foreground.

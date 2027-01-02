@@ -2,7 +2,7 @@
  "format": 2,
  "rom": {
   "size": 655376,
-  "sha1": "fb1b3ea4ee4b4b10d222cd8148f45a5f8df579f6"
+  "sha1": "bcd2a9bdfaf7f31c28752ec95d81041791611562"
  },
  "nes_rgb": [
   [
@@ -543,16 +543,17 @@
    "T45_1": 148,
    "T49_20": 149,
    "T12_26": 150,
+   "COIN_DARK": 190,
    "LINK": 191
   },
   "count": 192,
   "tables": {
-   "tl": 512620,
-   "tr": 512812,
-   "bl": 513004,
-   "br": 513196,
-   "pal": 513388,
-   "bd": 513580
+   "tl": 512632,
+   "tr": 512824,
+   "bl": 513016,
+   "br": 513208,
+   "pal": 513400,
+   "bd": 513592
   },
   "tiles": 160,
   "own_tiles": 128,
@@ -588,7 +589,80 @@
    595984,
    598032,
    600080
-  ]
+  ],
+  "see_through": [
+   "COIN",
+   "SPRING",
+   "VINE",
+   "POLE_TOP",
+   "POLE",
+   "CHECKPOINT",
+   "AXE",
+   "CHECK_ON",
+   "BUSH",
+   "CLOUD_DECO",
+   "TREE_TOP",
+   "TREE_TRUNK",
+   "GRASS",
+   "FLOWER_DECO",
+   "FENCE",
+   "PINE",
+   "MUSH_DECO",
+   "CACTUS",
+   "SIGN",
+   "CASTLE_BG",
+   "CASTLE_TOP",
+   "T35_30",
+   "T37_11",
+   "T37_13",
+   "T31_1",
+   "T35_13",
+   "T36_11",
+   "T39_16",
+   "T38_17",
+   "T38_13",
+   "T36_10",
+   "T39_10",
+   "T37_10",
+   "T17_21",
+   "T42_19",
+   "T45_1",
+   "T49_20"
+  ],
+  "page_of_theme": 514592,
+  "alt": [
+   {
+    "page": 92,
+    "cells": 618512,
+    "brushes": 620560
+   },
+   {
+    "page": 96,
+    "cells": 622608,
+    "brushes": 624656
+   },
+   {
+    "page": 100,
+    "cells": 626704,
+    "brushes": 628752
+   },
+   {
+    "page": 104,
+    "cells": 630800,
+    "brushes": 632848
+   }
+  ],
+  "brushes": {
+   "count": 88,
+   "offset": 532496,
+   "tables": {
+    "tl": 9440,
+    "tr": 9528,
+    "bl": 9616,
+    "br": 9704,
+    "pal": 9792
+   }
+  }
  },
  "sprites": {
   "offset": 528400,
@@ -695,8 +769,8 @@
     "RUN",
     "SWIM"
    ],
-   "show": 514282,
-   "steps": 514330,
+   "show": 514294,
+   "steps": 514342,
    "small": [
     [
      528400,
@@ -967,13 +1041,13 @@
   },
   "count": 58,
   "tables": {
-   "tl": 513860,
-   "tr": 513918,
-   "bl": 513976,
-   "br": 514034,
-   "up": 514092,
-   "wide": 514150,
-   "pal": 514208
+   "tl": 513872,
+   "tr": 513930,
+   "bl": 513988,
+   "br": 514046,
+   "up": 514104,
+   "wide": 514162,
+   "pal": 514220
   },
   "small": {
    "BALL": 52,
@@ -985,7 +1059,7 @@
    "CURSOR": 58,
    "MASK": 59
   },
-  "small_pal": 514362,
+  "small_pal": 514374,
   "creature_tiles": [
    128,
    129,
@@ -1174,9 +1248,9 @@
   ]
  },
  "palettes": {
-  "sprite": 514266,
+  "sprite": 514278,
   "hero": 4372,
-  "theme": 514580
+  "theme": 514622
  },
  "backdrops": [
   {

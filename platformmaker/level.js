@@ -115,6 +115,9 @@
         if (c === C.GROUND && (y === 0 || !solidCls(N.cls[cells[x * h + y - 1]]))) cells[x * h + y] = C.GROUND_TOP;
         if (c === C.LAVA_TOP && y > 0 && (cells[x * h + y - 1] === C.LAVA_TOP || cells[x * h + y - 1] === C.LAVA)) cells[x * h + y] = C.LAVA;
       }
+      // a coin under the dark wall, or under such a coin, is in a room filled with it: it has that behind it
+      for (let x = 0; x < w; x++) for (let y = 1; y < h; y++)
+        if (cells[x * h + y] === C.COIN && C.COIN_DARK && (cells[x * h + y - 1] === C.WINDOW || cells[x * h + y - 1] === C.COIN_DARK)) cells[x * h + y] = C.COIN_DARK;
       for (const k in marks) if (marks[k] === "DOOR" || marks[k] === "LOCKED DOOR" || marks[k] === "BOSS DOOR") { const [x, y] = xy(k); put(x, y, C.DOOR_TOP); put(x, y + 1, C.DOOR_BOT); }
       const sec = { name: sn, w, h, theme: THEMES[THEME_OF[s.BACKGROUND] || s.BACKGROUND] || 0, music: MUSIC[MUSIC_OF[s.MUSIC] || s.MUSIC] || 0,
         flags: (s.BACKGROUND === "UNDERWATER" ? FLAG_WATER : 0) | (s.CLASSIC_SCROLL ? FLAG_CLASSIC : 0), sx, sy: sy + padTop, warps: [], cells, haveStart };
@@ -351,7 +354,7 @@
   //   [layer of the look-alike, the look-alike (a cell name for a tile, an object name for an object), preferred slot]
   const BORROW = { GROUND_TOP: ["tile", "GROUND", "1,4"], PINE: ["tile", "TREE_TOP"], CASTLE_TOP: ["tile", "CASTLE_BG"], BRICK_MULTI: ["obj", "MULTICOIN BLOCK"] };
   // cells that only exist while playing go out as what they were before
-  const SAME_AS = { USED: "STONE", CHECK_ON: "CHECKPOINT" };
+  const SAME_AS = { USED: "STONE", CHECK_ON: "CHECKPOINT", COIN_DARK: "COIN" };
 
   // -> { how: { CELL: { layer, v, mod, mark } }, ownTile: { slot: CELL }, ownObj: { "OBJECT|MODIFIER": CELL } }
   // Every entry is checked against the tables, so that fromJSON reads each one back as the cell it was written for.
