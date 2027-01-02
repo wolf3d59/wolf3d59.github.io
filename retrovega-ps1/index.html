@@ -27,19 +27,19 @@ split screen. The first loading screen takes a little while.</p>
 <table>
 <tr><th>Does</th><th>Controller</th><th>Keyboard</th></tr>
 <tr><td>Steer; move the pointer aboard ship</td><td>D-pad</td><td>Arrow keys</td></tr>
-<tr><td>Fire guns; click aboard ship</td><td>Cross</td><td><kbd>X</kbd></td></tr>
+<tr><td>Fire guns; click aboard ship</td><td>Cross</td><td><kbd>Space</kbd></td></tr>
 <tr><td>Fire a missile</td><td>Circle</td><td><kbd>Z</kbd></td></tr>
 <tr><td>Next target</td><td>Square</td><td><kbd>S</kbd></td></tr>
 <tr><td>Communications</td><td>Triangle</td><td><kbd>A</kbd></td></tr>
 <tr><td>Roll left, right</td><td>L1, R1</td><td><kbd>Q</kbd>, <kbd>E</kbd></td></tr>
-<tr><td>Afterburner</td><td>L2</td><td><kbd>W</kbd></td></tr>
+<tr><td>Afterburner</td><td>L2</td><td><kbd>Tab</kbd></td></tr>
 <tr><td>Close what is open; leave</td><td>Start</td><td><kbd>Enter</kbd></td></tr>
 <tr><td>Faster, slower, stop, full speed</td><td>Hold R2 + D-pad up, down, left, right</td><td>Hold <kbd>R</kbd> + arrows</td></tr>
 <tr><td>Autopilot to the next nav point</td><td>Hold Select + D-pad up</td><td>Hold <kbd>V</kbd> + <kbd>&uarr;</kbd></td></tr>
 <tr><td>Navigation page</td><td>Hold Select + D-pad down</td><td>Hold <kbd>V</kbd> + <kbd>&darr;</kbd></td></tr>
 <tr><td>Nearest target</td><td>Hold Select + D-pad left</td><td>Hold <kbd>V</kbd> + <kbd>&larr;</kbd></td></tr>
 <tr><td>Radar range</td><td>Hold Select + D-pad right</td><td>Hold <kbd>V</kbd> + <kbd>&rarr;</kbd></td></tr>
-<tr><td>Next gun</td><td>Hold Select + Cross</td><td>Hold <kbd>V</kbd> + <kbd>X</kbd></td></tr>
+<tr><td>Next gun</td><td>Hold Select + Cross</td><td>Hold <kbd>V</kbd> + <kbd>Space</kbd></td></tr>
 <tr><td>Next missile</td><td>Hold Select + Circle</td><td>Hold <kbd>V</kbd> + <kbd>Z</kbd></td></tr>
 <tr><td>Lock the target</td><td>Hold Select + Square</td><td>Hold <kbd>V</kbd> + <kbd>S</kbd></td></tr>
 <tr><td>Damage display</td><td>Hold Select + Triangle</td><td>Hold <kbd>V</kbd> + <kbd>A</kbd></td></tr>
@@ -59,16 +59,17 @@ EJS_startOnLoaded = false;
 EJS_threads = false;
 // As a console does: a read at an odd address is completed, not given the wrong bytes.
 EJS_defaultOptions = { 'pcsx_rearmed_exception_emulation': 'enabled' };
-// The emulator's own keys, but the afterburner (L2) on W: Tab moves the browser's focus.
+// The emulator's own keys, but the guns (Cross) on Space. Tab is the afterburner (L2): the
+// listener below keeps it, the arrows and Space from the browser.
 EJS_defaultControls = {
   0: {
-    0: { value: 'x', value2: 'BUTTON_2' }, 1: { value: 's', value2: 'BUTTON_4' },
+    0: { value: 'space', value2: 'BUTTON_2' }, 1: { value: 's', value2: 'BUTTON_4' },
     2: { value: 'v', value2: 'SELECT' }, 3: { value: 'enter', value2: 'START' },
     4: { value: 'up arrow', value2: 'DPAD_UP' }, 5: { value: 'down arrow', value2: 'DPAD_DOWN' },
     6: { value: 'left arrow', value2: 'DPAD_LEFT' }, 7: { value: 'right arrow', value2: 'DPAD_RIGHT' },
     8: { value: 'z', value2: 'BUTTON_1' }, 9: { value: 'a', value2: 'BUTTON_3' },
     10: { value: 'q', value2: 'LEFT_TOP_SHOULDER' }, 11: { value: 'e', value2: 'RIGHT_TOP_SHOULDER' },
-    12: { value: 'w', value2: 'LEFT_BOTTOM_SHOULDER' }, 13: { value: 'r', value2: 'RIGHT_BOTTOM_SHOULDER' },
+    12: { value: 'tab', value2: 'LEFT_BOTTOM_SHOULDER' }, 13: { value: 'r', value2: 'RIGHT_BOTTOM_SHOULDER' },
     14: { value: '', value2: 'LEFT_STICK' }, 15: { value: '', value2: 'RIGHT_STICK' },
     16: { value: '', value2: 'LEFT_STICK_X:+1' }, 17: { value: '', value2: 'LEFT_STICK_X:-1' },
     18: { value: '', value2: 'LEFT_STICK_Y:+1' }, 19: { value: '', value2: 'LEFT_STICK_Y:-1' },
@@ -79,11 +80,13 @@ EJS_defaultControls = {
   1: {}, 2: {}, 3: {}
 };
 // Keys that the browser would act on (focus, scrolling) stay with the game.
-window.addEventListener('keydown', function (e) {
+function keepKey(e) {
   if (['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', ' '].indexOf(e.key) >= 0 &&
       !(e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))
     e.preventDefault();
-});
+}
+window.addEventListener('keydown', keepKey);
+window.addEventListener('keyup', keepKey);
 </script>
 <script src="ejs/loader.js"></script>
 </body>
