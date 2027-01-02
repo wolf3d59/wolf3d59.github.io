@@ -1,5 +1,5 @@
 import { importAudio } from "./audio-import.js";
-import { Skin } from "./skin.js";
+import { Skin } from "./skin.js?v=2";
 
 // Read only a verified pair of NES pattern tables.
 export async function reskin(file, base, manifest, result = {}) {
@@ -36,15 +36,19 @@ export async function reskin(file, base, manifest, result = {}) {
     }));
   }
   const run = i => Array.from({length:8},(_,k)=>i+k);
-  const stand = [8,9,10,11,12,13,14,15];
-  const small = [58,55,59,60];
+  // The poses as the cartridge's own table of them has it (the big hero's eight tiles, the small one's four).
   const frames = {
-    STAND:[stand,small], WALK1:[run(16),[61,62,63,64]], WALK2:[run(24),[50,65,66,67]],
-    JUMP:[run(0),[50,51,52,53]], HURT:[stand,[158,-158,159,-159]],
-    DUCK:[[null,null,8,9,88,89,90,-90],small]
+    STAND:[[0,1,76,77,74,-74,75,-75],[58,55,79,-79]],
+    WALK1:[run(0),[50,51,52,53]], WALK2:[run(8),[54,55,56,57]], WALK3:[run(16),[58,55,59,60]],
+    JUMP:[run(32),[50,65,66,67]], SKID:[run(24),[61,62,63,64]],
+    DUCK:[[null,null,8,9,88,89,90,-90],null], THROW:[[8,9,40,41,42,43,14,15],null],
+    CLIMB1:[[8,9,40,41,42,43,92,93],[50,51,144,145]], CLIMB2:[[8,9,10,11,12,13,94,95],[58,55,146,147]],
+    SWIM1:[[8,9,40,41,42,43,44,45],[50,51,68,69]], SWIM2:[[8,9,10,11,12,48,44,45],[50,51,68,71]],
+    SWIM3:[[8,9,10,11,46,47,44,45],[50,51,72,73]],
+    GROW:[[null,null,0,1,76,77,78,-78],null], HURT:[null,[158,-158,159,-159]]
   };
   for (const [name,[big,little]] of Object.entries(frames))
-    skin.setHero(name,picture(big),picture(little));
+    skin.setHero(name,big&&picture(big),little&&picture(little));
   skin.setSpritePalette(0,[0x16,0x27,0x18]);
   skin.setSpritePalette(1,[0x30,0x27,0x19]);
   skin.setHeroColours(0,[0x16,0x27]);
